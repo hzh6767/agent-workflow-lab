@@ -300,6 +300,28 @@
         color: var(--muted);
         font-size: 0.8rem;
       }
+      .run[aria-pressed='true'] {
+        border-color: var(--mint);
+      }
+      .run-context {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 12px 0 0;
+        color: var(--mint);
+        font-size: 0.82rem;
+      }
+      .run-context[hidden] {
+        display: none;
+      }
+      .run-context.earlier,
+      .run-context.stopped {
+        color: var(--yellow);
+      }
+      .run-context span {
+        flex: 1 1 180px;
+      }
       .run strong {
         color: var(--ink);
       }
@@ -416,6 +438,7 @@
       }
       .field button,
       .json-actions button,
+      .run-context button,
       button.run {
         border: 1px solid var(--line);
         border-radius: 7px;
@@ -538,6 +561,10 @@ The local runtime is deterministic. Provider keys are never transmitted by this 
         </aside>
         <section class="panel graph-wrap">
           <div id="graph" class="graph" role="group" aria-label="Workflow graph"></div>
+          <div class="run-context" id="run-context" hidden>
+            <span id="run-summary" role="status"></span>
+            <button id="open-run" type="button">Open run as draft</button>
+          </div>
           <div class="tabs" role="tablist" aria-label="Result views">
             <button
               class="tab active"
@@ -583,6 +610,7 @@ The local runtime is deterministic. Provider keys are never transmitted by this 
             </div>
           </section>
           <section class="view" id="view-eval" role="tabpanel" aria-labelledby="tab-eval">
+            <p class="hint">Statistics cover all runs in this draft. Checks below belong to the selected run.</p>
             <div class="eval" role="status">
               <div class="metric"><span>Runs</span><strong id="run-count">0</strong></div>
               <div class="metric"><span>Pass rate</span><strong id="pass-rate">—</strong></div>

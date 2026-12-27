@@ -59,6 +59,8 @@
       notes,
       selected: nodes[0]?.id,
       runs: [],
+      revision: 0,
+      viewing: null,
       editedJson: null,
       totals: { runs: 0, evaluated: 0, passed: 0, latencies: [] },
     };
@@ -69,6 +71,22 @@
 
   function message(text) {
     $('#message').textContent = text;
+  }
+
+  function edited() {
+    state.revision++;
+    if (state.viewing) {
+      if (state.viewing.revision === state.revision - 1) renderRunSummary();
+      message('Draft changed. Run again to check this edit.');
+    } else {
+      message('Editing ' + $('#version').selectedOptions[0].textContent);
+    }
+  }
+
+  // Config values are strings. Copy their containers so later edits cannot
+  // change old runs, while large unchanged strings can be shared.
+  function copyNodes(nodes) {
+    return nodes.map((node) => ({ ...node, config: { ...node.config } }));
   }
 
   function nodeById(id) {
@@ -171,34 +189,51 @@
     name.setAttribute('aria-label', 'Node name');
     name.addEventListener('input', () => {
       n.name = name.value;
+      edited();
       title.textContent = n.name + ' · ' + n.type;
       render();
     });
     box.append(name);
     const fieldSpec = core.fieldFor(n.type);
-    const options =
-      n.type === 'tool'
-        ? ['count', 'timestamp']
-        : n.type === 'transform'
-          ? ['summarize', 'uppercase', 'json']
-          : null;
+    const options = core.OPERATIONS[n.type];
     const field = document.createElement(options ? 'select' : 'textarea');
     if (options) {
       for (const value of options) field.append(new Option(value, value));
-      if (!options.includes(n.config.operation))
-        field.append(new Option('Default · ' + options[0], n.config.operation || ''));
+      if (n.config.operation && !options.includes(n.config.operation)) {
+        field.append(new Option('Unsupported · choose an operation', n.config.operation));
+      }
     }
     const label = document.createElement('label');
     label.htmlFor = 'node-field';
     label.textContent = fieldSpec.label;
     field.id = 'node-field';
-    field.value = n.config[fieldSpec.field] || '';
+    field.value = n.config[fieldSpec.field] || options?.[0] || '';
     field.setAttribute('aria-label', fieldSpec.label);
     field.addEventListener('input', () => {
       n.config[fieldSpec.field] = field.value;
+      edited();
       render();
     });
     box.append(label, field);
+    if (n.type === 'evaluator') {
+      const mode = document.createElement('select');
+      const modeLabel = document.createElement('label');
+      modeLabel.htmlFor = mode.id = 'match-mode';
+      modeLabel.textContent = 'Match mode · ignores case';
+      for (const [value, text] of Object.entries(core.MATCH_MODES)) {
+        mode.append(new Option(text, value));
+      }
+      if (n.config.match && !Object.hasOwn(core.MATCH_MODES, n.config.match)) {
+        mode.append(new Option('Unsupported · choose a mode', n.config.match));
+      }
+      mode.value = n.config.match || 'contains';
+      mode.addEventListener('change', () => {
+        n.config.match = mode.value;
+        edited();
+        refreshJson();
+      });
+      box.append(modeLabel, mode);
+    }
     const position = core.orderNodes(state.nodes).findIndex((item) => item.id === n.id);
     const controls = document.createElement('div');
     controls.className = 'move-controls';
@@ -209,6 +244,7 @@
       move.disabled = position + step < 0 || position + step >= state.nodes.length;
       move.addEventListener('click', () => {
         state.nodes = core.moveNode(state.nodes, n.id, step);
+        edited();
         render();
         renderInspector();
         focusNode(n.id);
@@ -228,6 +264,7 @@
     if (index < 0) return;
     order.splice(index, 1);
     state.nodes = core.arrange(order);
+    edited();
     state.selected = order[Math.min(index, order.length - 1)]?.id;
     render();
     renderInspector();
@@ -235,12 +272,16 @@
     else $('[data-add="input"]').focus();
   }
   function execute() {
+    const now = new Date();
+    const snapshot = { nodes: copyNodes(state.nodes), notes: state.notes };
     const start = performance.now();
-    const result = core.runWorkflow(state.nodes, state.notes, { now: new Date() });
+    const result = core.runWorkflow(snapshot.nodes, snapshot.notes, { now });
     const latency = Math.max(1, Math.round(performance.now() - start));
     const run = {
-      id: Date.now(),
-      time: new Date().toLocaleTimeString(),
+      id: state.totals.runs + 1,
+      revision: state.revision,
+      snapshot,
+      time: now.toLocaleTimeString(),
       latency,
       output: result.output,
       trace: result.trace,
@@ -264,12 +305,34 @@
     renderRuns();
     renderStats();
   }
+  function renderRunSummary() {
+    const run = state.viewing;
+    const banner = $('#run-context');
+    banner.hidden = !run;
+    if (!run) {
+      $('#run-summary').textContent = '';
+      return;
+    }
+    const earlier = run.revision !== state.revision;
+    banner.classList.toggle('earlier', earlier);
+    banner.classList.toggle('stopped', Boolean(run.error));
+    $('#run-summary').textContent =
+      'Run #' + run.id + ' · ' + run.time +
+      (earlier ? ' · Earlier edit' : ' · Current edit') +
+      (run.error ? ' · Stopped' : '');
+  }
+
   function renderTrace(run) {
+    state.viewing = run;
+    renderRunSummary();
+    for (const row of $$('#runs .run')) {
+      row.setAttribute('aria-pressed', String(row.dataset.run === String(run.id)));
+    }
     const box = $('#trace');
     box.replaceChildren(
-      ...run.trace.map((t) => {
+      ...run.trace.map((t, index) => {
         const row = document.createElement('div');
-        row.className = 'trace-row' + (t.detail.startsWith('Error:') ? ' fail' : '');
+        row.className = 'trace-row' + (run.error && index === run.trace.length - 1 ? ' fail' : '');
         const s = document.createElement('strong');
         s.textContent = t.name + ' · ' + t.type;
         const span = document.createElement('span');
@@ -278,7 +341,9 @@
         return row;
       }),
     );
-    $('#output').textContent = run.error ? 'Run stopped: ' + run.error : run.output;
+    $('#output').textContent = run.error
+      ? 'Run stopped: ' + run.error + (run.output ? '\n\nLast completed value\n' + run.output : '')
+      : run.output;
     renderEvalLog(run);
   }
   function renderEvalLog(run) {
@@ -288,9 +353,11 @@
         ...[
           Object.assign(document.createElement('p'), {
             className: 'hint',
-            textContent: run
-              ? 'This run has no evaluator nodes.'
-              : 'Run the built-in checks after a workflow run.',
+            textContent: run?.error
+              ? 'The run stopped before any checks completed.'
+              : run
+                ? 'This run has no evaluator nodes.'
+                : 'Run a workflow to see its checks.',
           }),
         ],
       );
@@ -301,13 +368,11 @@
         const row = document.createElement('div');
         row.className = 'trace-row' + (e.ok ? '' : ' fail');
         const s = document.createElement('strong');
-        s.textContent = e.name + ' · ' + (e.ok ? 'PASS' : 'REVIEW');
+        s.textContent = 'Step ' + e.step + ' · ' + e.name + ' · ' + (e.ok ? 'PASS' : 'REVIEW');
         const span = document.createElement('span');
         span.textContent =
-          'Expected phrase "' +
-          (e.expected || '(none)') +
-          '" ' +
-          (e.ok ? 'was found in the output.' : 'was not found in the output.');
+          core.MATCH_MODES[e.match] + ' · "' + (e.expected || '(empty)') + '" ' +
+          (e.ok ? 'matched' : 'did not match') + ' the text at this step.';
         row.append(s, span);
         return row;
       }),
@@ -330,13 +395,15 @@
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'run';
+            row.dataset.run = String(r.id);
+            row.setAttribute('aria-pressed', String(r === state.viewing));
             row.addEventListener('click', () => {
               renderTrace(r);
               $('#tab-trace').click();
-              message('Viewing run from ' + r.time);
+              message('Viewing run #' + r.id + ' from ' + r.time);
             });
             const s = document.createElement('strong');
-            s.textContent = r.time + ' · ' + r.latency + ' ms';
+            s.textContent = '#' + r.id + ' · ' + r.time + ' · ' + r.latency + ' ms';
             const span = document.createElement('span');
             span.textContent = status(r);
             row.append(s, span);
@@ -374,21 +441,14 @@
       },
     });
     state.nodes = core.arrange(ordered);
+    edited();
     state.selected = id;
     render();
     renderInspector();
     focusNode(id);
   }
   function validate() {
-    const hasInput = state.nodes.some((n) => n.type === 'input'),
-      hasOutput = state.nodes.some((n) => n.type === 'output');
-    const ordered = core.orderNodes(state.nodes);
-    const warnings = [];
-    if (!hasInput || !hasOutput) warnings.push('add input and output nodes');
-    if (hasInput && ordered[0].type !== 'input') warnings.push('place input first');
-    if (hasOutput && ordered.at(-1).type !== 'output') warnings.push('place output last');
-    if (ordered.some((n) => n.type === 'evaluator' && !n.config.expected?.trim()))
-      warnings.push('set an expected phrase');
+    const warnings = core.validateGraph(state.nodes);
     message(
       warnings.length ? 'REVIEW · ' + warnings.join(', ') : 'VALID · Input and output are in order.',
     );
@@ -404,8 +464,9 @@
     renderInspector();
     renderRuns();
     renderStats();
-    if (state.runs.length) renderTrace(state.runs[0]);
+    if (state.viewing) renderTrace(state.viewing);
     else {
+      renderRunSummary();
       $('#trace').textContent = 'Run the workflow to see node outputs.';
       $('#output').textContent = 'No output yet.';
       renderEvalLog(null);
@@ -421,7 +482,16 @@
   }
 
   function duplicate() {
-    addDraft(structuredClone(state.nodes), state.notes);
+    addDraft(copyNodes(state.nodes), state.notes);
+  }
+
+  function openRun() {
+    const run = state.viewing;
+    if (!run) return;
+    const source = $('#version').selectedOptions[0].textContent;
+    addDraft(copyNodes(run.snapshot.nodes), run.snapshot.notes);
+    message('Opened run #' + run.id + ' from ' + source + ' in a new draft.');
+    $('#version').focus();
   }
 
   function reset() {
@@ -471,6 +541,7 @@
   });
   $('#download').addEventListener('click', downloadJson);
   $('#run').addEventListener('click', execute);
+  $('#open-run').addEventListener('click', openRun);
   $('#validate').addEventListener('click', validate);
   $('#duplicate').addEventListener('click', duplicate);
   $('#reset').addEventListener('click', reset);
@@ -505,6 +576,7 @@
   });
   $('#notes').addEventListener('input', (event) => {
     state.notes = event.target.value;
+    edited();
     refreshJson();
   });
   $('#tab-trace').click();

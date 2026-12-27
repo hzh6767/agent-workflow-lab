@@ -6,6 +6,15 @@
   'use strict';
   const MAX_NODES = 50;
   const MAX_TEXT = 1_000_000;
+  const OPERATIONS = {
+    transform: ['summarize', 'uppercase', 'json'],
+    tool: ['count', 'timestamp'],
+  };
+  const MATCH_MODES = {
+    contains: 'Contains',
+    whole: 'Whole word or phrase',
+    equals: 'Full text',
+  };
   const TYPES = {
     input: { hint: 'payload', field: 'text', label: 'Input text' },
     prompt: { hint: 'template', field: 'template', label: 'Prompt template' },
@@ -143,7 +152,13 @@
   function selectContext(notes, query) {
     return contextPlan([{ type: 'retriever', config: { query } }], notes).text;
   }
+  function checkOperation(type, operation) {
+    if (operation && !OPERATIONS[type].includes(operation)) {
+      throw new Error('Unsupported ' + type + ' operation. Choose ' + OPERATIONS[type].join(', '));
+    }
+  }
   function applyTransform(value, operation) {
+    checkOperation('transform', operation);
     const text = String(value == null ? '' : value);
     if (operation === 'uppercase') return text.toUpperCase();
     if (operation === 'json') return JSON.stringify({ text: text, length: text.length });
@@ -153,6 +168,7 @@
       .join(' ');
   }
   function applyTool(value, operation, now) {
+    checkOperation('tool', operation);
     const text = String(value == null ? '' : value);
     if (operation === 'timestamp') {
       const at = now instanceof Date ? now : new Date(now == null ? Date.now() : now);
@@ -160,15 +176,86 @@
     }
     return text + ' [words=' + text.trim().split(/\s+/).filter(Boolean).length + ']';
   }
-  /* An evaluator with no expected phrase cannot verify anything, so it fails. */
-  function evaluate(value, expected) {
-    const want = String(expected == null ? '' : expected)
-      .trim()
-      .toLowerCase();
+  // A whole phrase must have clear boundaries. Keep decimals, grouped numbers
+  // and ISO dates together even when the expected value ends in a digit.
+  function wholeAt(text, start, end) {
+    const before = text.slice(Math.max(0, start - 3), start);
+    const after = text.slice(end, end + 3);
+    return !(
+      /[\p{L}\p{M}\p{N}_]$/u.test(before) ||
+      /^[\p{L}\p{M}\p{N}_]/u.test(after) ||
+      (/\p{N}[.,-]$/u.test(before) && /^\p{N}/u.test(text.slice(start, start + 2))) ||
+      (/^[.,-]\p{N}/u.test(after) && /\p{N}$/u.test(text.slice(Math.max(0, end - 2), end)))
+    );
+  }
+
+  function hasWholePhrase(text, phrase) {
+    if (phrase.length > text.length) return false;
+    // Prefix lengths keep the scan linear on repeated and overlapping text.
+    const prefix = new Uint32Array(phrase.length);
+    for (let i = 1, j = 0; i < phrase.length; i++) {
+      while (j && phrase[i] !== phrase[j]) j = prefix[j - 1];
+      if (phrase[i] === phrase[j]) j++;
+      prefix[i] = j;
+    }
+    for (let i = 0, j = 0; i < text.length; i++) {
+      while (j && text[i] !== phrase[j]) j = prefix[j - 1];
+      if (text[i] === phrase[j]) j++;
+      if (j !== phrase.length) continue;
+      if (wholeAt(text, i + 1 - j, i + 1)) return true;
+      j = prefix[j - 1];
+    }
+    return false;
+  }
+
+  function evaluate(value, expected, match = 'contains') {
+    if (!Object.hasOwn(MATCH_MODES, match)) throw new Error('Unsupported evaluator match mode');
+    const want = String(expected ?? '').trim().toLowerCase();
     if (!want) return false;
-    return String(value == null ? '' : value)
-      .toLowerCase()
-      .includes(want);
+    if (want.length > MAX_TEXT) throw new Error('Expected phrase exceeds the local text limit');
+    const text = String(value ?? '').toLowerCase();
+    if (match === 'contains') return text.includes(want);
+    const target = want.normalize('NFC');
+    const actual = text.normalize('NFC');
+    return match === 'equals' ? actual.trim() === target : hasWholePhrase(actual, target);
+  }
+
+  function validateGraph(nodes) {
+    const ordered = orderNodes(nodes);
+    const warnings = [];
+    const count = (type) => ordered.filter((n) => n?.type === type).length;
+    if (ordered.length > MAX_NODES) warnings.push('reduce the graph to ' + MAX_NODES + ' nodes');
+    if (!count('input') || !count('output')) warnings.push('add input and output nodes');
+    if (count('input') && ordered[0]?.type !== 'input') warnings.push('place input first');
+    if (count('output') && ordered.at(-1)?.type !== 'output') warnings.push('place output last');
+    if (count('input') > 1) warnings.push('later inputs replace earlier work');
+    if (count('output') > 1) warnings.push('each output adds its own prefix');
+    if (
+      count('retriever') &&
+      !ordered.some((n) => n?.type === 'prompt' && String(n.config?.template).includes('{{context}}'))
+    ) {
+      warnings.push('use {{context}} in a prompt to include retrieved notes');
+    }
+    ordered.forEach((node, index) => {
+      const warn = (reason) => warnings.push('step ' + (index + 1) + ' · ' + reason);
+      if (!isType(node?.type)) return warn('unsupported node');
+      const { type } = node;
+      const config = node.config || {};
+      if (Object.hasOwn(OPERATIONS, type)) {
+        try {
+          checkOperation(type, config.operation);
+        } catch (error) {
+          warn(error.message);
+        }
+      }
+      if (type === 'evaluator') {
+        if (!String(config.expected ?? '').trim()) warn('set an expected phrase');
+        if (config.match && !Object.hasOwn(MATCH_MODES, config.match)) warn('choose a match mode');
+      }
+      if (type === 'prompt' && !String(config.template ?? '').trim()) warn('set a prompt template');
+      if (type === 'retriever' && !words(normalized(config.query)).length) warn('enter a lookup term');
+    });
+    return warnings;
   }
   /* A run passes only when it has evaluators and every one of them passed.
    null means "no evaluators", which is neither a pass nor a failure. */
@@ -292,11 +379,14 @@
             value = applyTool(value, config.operation, opts.now);
             break;
           case 'evaluator': {
-            const ok = evaluate(value, config.expected);
+            const match = config.match || 'contains';
+            const ok = evaluate(value, config.expected, match);
             evaluations.push({
               name: n.name,
               expected: String(config.expected == null ? '' : config.expected),
-              ok: ok,
+              match,
+              step: trace.length + 1,
+              ok,
             });
             // Evaluation is observational. A later check must never match a
             // verdict inserted by an earlier evaluator.
@@ -333,6 +423,9 @@
   const api = {
     MAX_NODES,
     MAX_TEXT,
+    OPERATIONS,
+    MATCH_MODES,
+    validateGraph,
     arrange,
     moveNode,
     parseWorkflow,

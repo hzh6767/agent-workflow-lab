@@ -160,7 +160,7 @@ test('transform operations behave as documented', () => {
   assert.strictEqual(
     core.applyTransform('ab', null),
     'ab',
-    'unknown operation summarizes to the first two sentences',
+    'an omitted operation defaults to summarizing the first two sentences',
   );
   assert.strictEqual(core.applyTransform('a. b. c. d.', 'summarize'), 'a. b.');
   assert.strictEqual(core.applyTransform('hi', 'json'), JSON.stringify({ text: 'hi', length: 2 }));
@@ -375,6 +375,90 @@ test('bad runtime nodes stop the run and leave the previous value intact', () =>
   assert.strictEqual(run.output, 'ready');
   const huge = new Array(core.MAX_NODES + 1).fill({ type: 'input' });
   assert.match(core.runWorkflow(huge, '').error, /node limit/);
+});
+
+test('the default keeps substring checks and whole matching avoids partial words', () => {
+  assert.strictEqual(core.evaluate('capital', 'API'), true);
+  assert.strictEqual(core.evaluate('capital', 'API', 'whole'), false);
+  assert.strictEqual(core.evaluate('capital and an API.', 'api', 'whole'), true);
+  assert.strictEqual(core.evaluate('API_v2', 'API', 'whole'), false);
+  assert.strictEqual(core.evaluate('Said “上海 发布” today', '上海 发布', 'whole'), true);
+  assert.strictEqual(core.evaluate('上海市', '上海', 'whole'), false);
+  assert.strictEqual(core.evaluate('𐐀api', 'api', 'whole'), false);
+  assert.strictEqual(core.evaluate('C++ (a.b+)', 'a.b+', 'whole'), true);
+  assert.strictEqual(core.evaluate('axbb', 'a.b+', 'whole'), false);
+});
+
+test('whole checks distinguish decimals and date components from complete values', () => {
+  assert.strictEqual(core.evaluate('1935.32 g', '1935.3', 'whole'), false);
+  assert.strictEqual(core.evaluate('1935.3 g', '1935', 'whole'), false);
+  assert.strictEqual(core.evaluate('1,935.3 grams', '935.3', 'whole'), false);
+  assert.strictEqual(core.evaluate('1935.3 grams', '1935.3', 'whole'), true);
+  assert.strictEqual(core.evaluate('2026-06-25', '06-25', 'whole'), false);
+  assert.strictEqual(core.evaluate('[2026-06-25]', '2026-06-25', 'whole'), true);
+});
+
+test('strict modes handle Unicode composition, overlaps, whitespace and empty expectations', () => {
+  for (const mode of ['equals', 'whole']) {
+    assert.strictEqual(core.evaluate('  cafe\u0301 ', 'Café', mode), true);
+    assert.strictEqual(core.evaluate('  ', ' ', mode), false);
+  }
+  assert.strictEqual(core.evaluate('a a b', 'a b', 'whole'), true);
+  assert.strictEqual(core.evaluate('ababa-ababa. aba', 'aba', 'whole'), true);
+  assert.strictEqual(core.evaluate('OK!', 'OK', 'equals'), false);
+  assert.strictEqual(core.evaluate('x'.repeat(60000), 'x'.repeat(30000), 'whole'), false);
+  assert.throws(() => core.evaluate('x', 'x'.repeat(core.MAX_TEXT + 1)), /text limit/);
+});
+
+test('reports the actual step, mode and verdict even if output changes later', () => {
+  const run = core.runWorkflow([
+    { type: 'input', config: { text: 'capital' } },
+    { type: 'evaluator', name: 'word', config: { expected: 'api', match: 'whole' } },
+    { type: 'evaluator', name: 'legacy', config: { expected: 'api' } },
+    { type: 'prompt', config: { template: 'replacement' } },
+  ]);
+  assert.deepStrictEqual(run.evaluations.map((e) => [e.step, e.match, e.ok]), [
+    [2, 'whole', false],
+    [3, 'contains', true],
+  ]);
+  assert.strictEqual(run.output, 'replacement');
+  assert.strictEqual(run.passed, false);
+});
+
+test('misspelled checks and operations stop execution without running a different step', () => {
+  for (const node of [
+    { type: 'tool', config: { operation: 'timestmp' } },
+    { type: 'transform', config: { operation: 'upprcase' } },
+    { type: 'evaluator', config: { expected: 'read', match: 'typo' } },
+    { type: 'evaluator', config: { expected: 'read', match: 'constructor' } },
+  ]) {
+    const graph = [{ type: 'input', config: { text: 'ready' } }, node, { type: 'output' }];
+    assert.match(core.validateGraph(graph).join(' '), /step 2/);
+    const run = core.runWorkflow(graph, '');
+    assert.strictEqual(run.output, 'ready');
+    assert.strictEqual(run.passed, false);
+    assert.match(run.error, /Unsupported/);
+    assert.strictEqual(run.evaluations.length, 0);
+  }
+  assert.strictEqual(core.applyTool('ready'), 'ready [words=1]');
+});
+
+test('graph validation checks actual execution order and unused context', () => {
+  const graph = [
+    { type: 'output', x: 4 },
+    { type: 'input', x: 1 },
+    { type: 'retriever', x: 3, config: { query: 'alpha' } },
+    { type: 'prompt', x: 2, config: { template: '{{context}}' } },
+  ];
+  assert.deepStrictEqual(core.validateGraph(graph), []);
+  graph[3].config.template = '  ';
+  graph[2].config.query = '！？';
+  graph.push({ type: 'input', x: 5 });
+  const warnings = core.validateGraph(graph).join(' ');
+  for (const rule of [/step 2/, /step 3/, /context/, /replace earlier/, /output last/]) {
+    assert.match(warnings, rule);
+  }
+  assert.strictEqual(core.validateGraph([]).length, 1);
 });
 
 for (const [name, fn] of tests) {
