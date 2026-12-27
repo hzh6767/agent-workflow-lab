@@ -56,30 +56,92 @@
     const inText = String(input ?? '');
     const ctxText = String(context ?? '');
     const source = String(template ?? '');
-    let length = source.length;
-    return source.replace(/{{(input|context)}}/g, (match, key) => {
+    if (source.length > MAX_TEXT) throw new Error('Template exceeds the local text limit');
+    let inserted = 0;
+    const result = source.replace(/{{(input|context)}}/g, (_, key) => {
       const replacement = key === 'input' ? inText : ctxText;
-      length += replacement.length - match.length;
-      if (length > MAX_TEXT) throw new Error('Prompt exceeds the local text limit');
+      inserted += replacement.length;
+      if (inserted > MAX_TEXT) throw new Error('Prompt exceeds the local text limit');
       return replacement;
     });
+    if (result.length > MAX_TEXT) throw new Error('Prompt exceeds the local text limit');
+    return result;
   }
-  /* Sentences from the notes panel whose text contains the lookup phrase.
-   Matching is case-insensitive; an empty phrase matches nothing. */
+
+  function normalized(text) {
+    return String(text ?? '').normalize('NFKC').toLowerCase();
+  }
+  function words(text) {
+    return text.match(
+      /\p{Script=Han}+|\p{N}{4}-\p{N}{2}-\p{N}{2}(?!\p{N})|\p{N}+(?:\.\p{N}+)+|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}_])+/gu,
+    ) || [];
+  }
+
+  // Select a sentence once, in retriever order. A later retriever can count
+  // the same evidence without inflating the prompt or its text budget.
+  function contextPlan(nodes, notes) {
+    const source = String(notes ?? '');
+    if (source.length > MAX_TEXT) throw new Error('Notes exceed the local text limit');
+    const selectors = new Map();
+    const terms = new Map();
+    const han = new Map();
+    for (const node of nodes) {
+      if (node?.type !== 'retriever') continue;
+      const selection = { sentences: [], count: 0, preview: '' };
+      selectors.set(node, selection);
+      for (const word of new Set(words(normalized(node.config?.query)))) {
+        const index = /\p{Script=Han}/u.test(word) ? han : terms;
+        if (!index.has(word)) index.set(word, []);
+        index.get(word).push(selection);
+      }
+    }
+    if (!selectors.size) return { text: source, selectors };
+    const seen = new Set();
+    let length = 0;
+    // A period or question mark inside 1935.3, a URL or a domain is data.
+    const sentences = source.split(/[。！？\r\n]+|[.!?](?=\s|$)/u);
+    for (const part of sentences) {
+      const sentence = part.trim();
+      if (!sentence || seen.has(sentence)) continue;
+      const text = normalized(sentence);
+      const matches = new Set();
+      if (terms.size) {
+        for (const token of words(text)) {
+          for (const match of terms.get(token) || []) matches.add(match);
+          if (/^\d{4}-\d{2}-\d{2}$/u.test(token)) {
+            for (const match of terms.get(token.slice(0, 4)) || []) matches.add(match);
+          }
+          // Preserve singular lookups such as "citation" in "citations".
+          if (/^[a-z]{3,}s$/u.test(token) && !/(ss|us|is)$/u.test(token)) {
+            for (const match of terms.get(token.slice(0, -1)) || []) matches.add(match);
+          }
+        }
+      }
+      for (const [phrase, entries] of han) {
+        if (text.includes(phrase)) for (const match of entries) matches.add(match);
+      }
+      if (!matches.size) continue;
+      seen.add(sentence);
+      let added = false;
+      for (const selection of selectors.values()) {
+        if (!matches.has(selection)) continue;
+        selection.count++;
+        if (!selection.preview) selection.preview = sentence.slice(0, 200);
+        if (added) continue;
+        length += sentence.length + (selection.sentences.length ? 2 : length ? 1 : 0);
+        if (length > MAX_TEXT) throw new Error('Selected context exceeds the local text limit');
+        selection.sentences.push(sentence);
+        added = true;
+      }
+    }
+    const text = [...selectors.values()]
+      .map((selection) => selection.sentences.join('. '))
+      .filter(Boolean)
+      .join(' ');
+    return { text, selectors };
+  }
   function selectContext(notes, query) {
-    const terms = String(query == null ? '' : query)
-      .normalize('NFC')
-      .toLowerCase()
-      .match(/[\p{L}\p{M}\p{N}_]+/gu);
-    if (!terms) return '';
-    return String(notes == null ? '' : notes)
-      .split(/[.!?。！？]+/)
-      .map((sentence) => sentence.trim())
-      .filter((sentence) => {
-        const text = sentence.normalize('NFC').toLowerCase();
-        return terms.some((term) => text.includes(term));
-      })
-      .join('. ');
+    return contextPlan([{ type: 'retriever', config: { query } }], notes).text;
   }
   function applyTransform(value, operation) {
     const text = String(value == null ? '' : value);
@@ -180,13 +242,7 @@
    still feeds it. A graph with retriever nodes uses their (possibly empty)
    selection; a graph without one falls back to the raw notes panel. */
   function runContext(nodes, notes) {
-    const source = typeof notes === 'string' ? notes : '';
-    const retrievers = (Array.isArray(nodes) ? nodes : []).filter((n) => n && n.type === 'retriever');
-    if (!retrievers.length) return source;
-    return retrievers
-      .map((n) => selectContext(source, (n.config || {}).query))
-      .filter(Boolean)
-      .join(' ');
+    return contextPlan(Array.isArray(nodes) ? nodes : [], notes).text;
   }
   function runWorkflow(nodes, notes, options) {
     const opts = options || {};
@@ -195,9 +251,21 @@
     let value = '';
     let error = null;
     const ordered = orderNodes(nodes);
-    const source = typeof notes === 'string' ? notes : '';
-    const context = runContext(ordered, notes);
+    let plan;
+    try {
+      if (ordered.length > MAX_NODES) throw new Error('Workflow exceeds the node limit');
+      plan = contextPlan(ordered, notes);
+    } catch (err) {
+      error = err.message || String(err);
+      trace.push({ name: 'Notes', type: 'retriever', detail: 'Error: ' + error });
+      return { output: '', trace, evaluations, passed: false, error };
+    }
     for (const n of ordered) {
+      if (!n || typeof n !== 'object') {
+        error = 'Invalid node';
+        trace.push({ name: 'Workflow', type: 'invalid', detail: 'Error: ' + error });
+        break;
+      }
       const config = n.config || {};
       const before = value;
       let detail = null;
@@ -207,12 +275,13 @@
             value = String(config.text == null ? '' : config.text);
             break;
           case 'prompt':
-            value = interpolate(config.template, before, context);
+            value = interpolate(config.template, before, plan.text);
             break;
           case 'retriever': {
-            const picked = selectContext(source, config.query);
-            detail = picked
-              ? 'Context selected: ' + picked.slice(0, 200)
+            const selection = plan.selectors.get(n);
+            detail = selection.count
+              ? 'Context selected: ' + selection.preview + ' · ' +
+                selection.sentences.length + ' new, ' + selection.count + ' matched'
               : 'No matching sentences in notes';
             break;
           }
@@ -247,6 +316,7 @@
           detail: detail || (value === before ? 'No change' : value.slice(0, 240)),
         });
       } catch (err) {
+        value = before;
         error = err && err.message ? err.message : String(err);
         trace.push({ name: n.name, type: n.type, detail: 'Error: ' + error });
         break;

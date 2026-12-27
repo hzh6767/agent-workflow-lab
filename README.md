@@ -42,6 +42,12 @@ The graph is represented as JSON: nodes contain a type, configuration, and canva
 
 A run passes only when it has at least one evaluator node and every evaluator passed. Runs with no evaluator report `NO CHECKS` and are excluded from the pass rate.
 
+### How notes are selected
+
+Retrievers match any query term in the notes, ignoring case and width variants. English words match complete tokens and simple plurals. A Chinese phrase can also match within a longer sentence. Dates such as `2026-12-27` and decimals such as `1935.3` stay intact. A four-digit year also finds dates in that year.
+
+A newline or a sentence ending separates notes. If several retrievers match the same sentence, only the first adds it to `{{context}}`. Each trace reports how many sentences it matched and how many it added. The run stops with an error if the notes, combined context, expanded prompt or a step's result exceeds the local text limit. The last completed step remains available for inspection.
+
 ### Working with drafts
 
 **Duplicate workflow** opens an independent copy. Switch versions to compare graphs, notes, run histories and evaluation results. Choose a past run to inspect its trace. The inspector's **Earlier** and **Later** buttons update both the numbered layout and the execution order. Nodes in a shared column run in array order.

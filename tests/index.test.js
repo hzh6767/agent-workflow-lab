@@ -300,6 +300,83 @@ test('summary handles sentences without spaces in Chinese text', () => {
   assert.strictEqual(core.applyTransform('一。二！三？', 'summarize'), '一。 二！');
 });
 
+test('retrieval keeps numbers, dates and URLs intact, including full-width digits', () => {
+  const notes =
+    '质量是1935.3克。收件日期是2024-06-25。另一份在2024-06-26。\n' +
+    'Version 1.2.3 is at https://example.org/lab?view=1. Another note.';
+  assert.strictEqual(core.selectContext(notes, '质量'), '质量是1935.3克');
+  assert.strictEqual(core.selectContext(notes, '１９３５．３'), '质量是1935.3克');
+  assert.strictEqual(core.selectContext(notes, '2024-06-25'), '收件日期是2024-06-25');
+  assert.strictEqual(core.selectContext(notes, '1935.32'), '');
+  assert.strictEqual(
+    core.selectContext(notes, '2024'),
+    '收件日期是2024-06-25. 另一份在2024-06-26',
+  );
+  assert.strictEqual(
+    core.selectContext(notes, 'version'),
+    'Version 1.2.3 is at https://example.org/lab?view=1',
+  );
+});
+
+test('retrieval separates words, splits lines and preserves useful singular matches', () => {
+  const notes = 'Rapid transit. The capital is large.\nAPI calls are local\nCitations are shown.';
+  assert.strictEqual(core.selectContext(notes, 'api'), 'API calls are local');
+  assert.strictEqual(core.selectContext(notes, 'citation'), 'Citations are shown');
+  assert.strictEqual(core.selectContext('文档API服务。APIX服务。', 'api'), '文档API服务');
+  assert.strictEqual(core.selectContext('Café labels.', 'CAFE\u0301'), 'Café labels');
+  assert.strictEqual(core.selectContext('A sample. Another example.', 'ample'), '');
+});
+
+test('retrievers contribute unique sentences in node order and still show each match', () => {
+  const nodes = [
+    { type: 'retriever', config: { query: 'forecast' } },
+    { type: 'prompt', config: { template: '{{context}}' } },
+    { type: 'retriever', config: { query: 'weather' } },
+  ];
+  const notes = 'Weather station. Weather forecast. Weather forecast.';
+  const result = core.runWorkflow(nodes, notes);
+  assert.strictEqual(result.output, 'Weather forecast Weather station');
+  assert.strictEqual(core.runContext(nodes, notes), result.output);
+  assert.match(result.trace[0].detail, /1 new, 1 matched/);
+  assert.match(result.trace[2].detail, /1 new, 2 matched/);
+  assert.strictEqual(result.error, null);
+});
+
+test('the prompt limit applies to the result after empty substitutions', () => {
+  const exact = 'a'.repeat(core.MAX_TEXT);
+  assert.strictEqual(core.interpolate('{{input}}{{context}}', exact, ''), exact);
+  assert.throws(() => core.interpolate('a{{input}}', exact, ''), /limit/);
+  assert.throws(() => core.interpolate('x'.repeat(core.MAX_TEXT + 1), '', ''), /limit/);
+});
+
+test('a rejected transform cannot replace the last valid result with oversized output', () => {
+  const exact = 'a'.repeat(core.MAX_TEXT);
+  const result = core.runWorkflow([
+    { type: 'input', config: { text: exact } },
+    { type: 'output', config: { prefix: 'prefix' } },
+  ], '');
+  assert.strictEqual(result.passed, false);
+  assert.match(result.error, /local text limit/);
+  assert.strictEqual(result.output, exact);
+  assert.strictEqual(result.trace.length, 2);
+});
+
+test('overlong notes stop cleanly even before the first node', () => {
+  const result = core.runWorkflow([{ type: 'prompt' }], 'x'.repeat(core.MAX_TEXT + 1));
+  assert.strictEqual(result.output, '');
+  assert.strictEqual(result.passed, false);
+  assert.match(result.trace[0].detail, /Notes exceed/);
+});
+
+test('bad runtime nodes stop the run and leave the previous value intact', () => {
+  const run = core.runWorkflow([{ type: 'input', config: { text: 'ready' } }, null], '');
+  assert.strictEqual(run.passed, false);
+  assert.match(run.error, /Invalid node/);
+  assert.strictEqual(run.output, 'ready');
+  const huge = new Array(core.MAX_NODES + 1).fill({ type: 'input' });
+  assert.match(core.runWorkflow(huge, '').error, /node limit/);
+});
+
 for (const [name, fn] of tests) {
   try {
     fn();
