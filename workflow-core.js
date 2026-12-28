@@ -343,7 +343,10 @@
 
   function parseWorkflow(raw, fallbackNotes = '') {
     if (typeof raw !== 'string' || raw.length > MAX_TEXT) throw new Error('Workflow JSON is too large');
-    const data = JSON.parse(raw);
+    const data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('Expected a workflow object with nodes');
+    }
     const nodes = normalizeNodes(data.nodes);
     if (!nodes.length || nodes.length !== data.nodes.length) {
       throw new Error('Use supported node types and unique, nonempty IDs');
@@ -539,6 +542,27 @@
     return { rows, totals };
   }
 
+  // Deliberate allow-list shared between the CLI and downloadable summaries.
+  // Never serialize the full case, note text, answers or intermediate trace.
+  function caseOutcome({ test, error, passed, finalPassed, evaluations, change }) {
+    return {
+      id: test.id, name: test.name,
+      status: error ? 'stopped' : passed ? 'passed' : 'review',
+      finalPassed,
+      failedSteps: evaluations.filter((item) => !item.ok).map((item) => item.step),
+      ...(error ? { error } : {}),
+      ...(change ? { change } : {}),
+    };
+  }
+  function caseReport(outcomes, at) {
+    const count = (key) => outcomes.filter((item) => item.status === key).length;
+    return {
+      at: at.toISOString(), total: outcomes.length,
+      passed: count('passed'), review: count('review'), stopped: count('stopped'),
+      results: outcomes,
+    };
+  }
+
   const api = {
     MAX_NODES,
     MAX_CASES,
@@ -547,6 +571,8 @@
     caseWorkflow,
     runCase,
     compareCases,
+    caseOutcome,
+    caseReport,
     MAX_TEXT,
     OPERATIONS,
     MATCH_MODES,

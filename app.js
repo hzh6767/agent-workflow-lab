@@ -88,7 +88,7 @@
   const drafts = [state];
   let nextId = 1;
   const cases = globalThis.setupCasePanel({
-    current: () => state, refreshJson, copyNodes,
+    current: () => state, refreshJson, copyNodes, saveJson,
     replay(snapshot, row) {
       addDraft(snapshot.nodes, snapshot.notes, [row.test], [{ test: row.test, passed: row.passed }]);
       execute();
@@ -491,7 +491,10 @@
     );
   }
 
+  let fileRequest = 0;
   function showDraft(index) {
+    fileRequest++;
+    $('#json-status').textContent = '';
     cases.cancel();
     state = drafts[index];
     $('#version').selectedIndex = index;
@@ -515,8 +518,7 @@
 
   function addDraft(nodes, notes, tests, baseline) {
     drafts.push(draft(nodes, notes, tests, baseline));
-    const version = 'v0.' + (drafts.length + 2);
-    $('#version').append(new Option(version + ' · draft'));
+    $('#version').append(new Option('Draft ' + drafts.length));
     showDraft(drafts.length - 1);
   }
 
@@ -545,6 +547,8 @@
   }
 
   function exportJson() {
+    fileRequest++;
+    $('#json-status').textContent = '';
     state.editedJson = null;
     refreshJson();
     $('#json').select();
@@ -552,30 +556,70 @@
 
   function downloadJson() {
     const raw = JSON.stringify(documentData(), null, 2);
-    if (raw.length > core.MAX_TEXT)
-      return message('This draft exceeds the import limit. Shorten the notes or fields first.');
+    if (raw.length > core.MAX_TEXT) {
+      const error = 'This draft exceeds the import limit. Shorten the notes or fields first.';
+      $('#json-status').textContent = error;
+      return message(error);
+    }
+    saveJson('workflow', raw);
+    $('#json-status').textContent = 'Requested download of the current graph, notes and cases.';
+  }
+
+  function saveJson(name, raw) {
     const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'workflow-' + ($('#version').selectedIndex + 1) + '.json';
+    link.download = name + '-' + ($('#version').selectedIndex + 1) + '.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function importJson() {
+  function importJson(raw, fromFile = false) {
     try {
-      const imported = core.parseWorkflow($('#json').value, state.notes);
-      state.editedJson = null;
+      const imported = core.parseWorkflow(raw, state.notes);
+      if (!fromFile) state.editedJson = null;
       addDraft(imported.nodes, imported.notes, imported.cases);
       validate();
+      $('#json-status').textContent = 'Opened Draft ' + drafts.length + ' · ' +
+        imported.nodes.length + ' nodes · ' + (imported.cases?.length || 0) + ' cases';
     } catch (error) {
-      message('Import rejected · ' + error.message);
-      $('#json').focus();
+      const why = error instanceof SyntaxError ? 'Invalid workflow JSON.' : error.message;
+      $('#json-status').textContent = 'Import rejected · ' + why;
+      message($('#json-status').textContent);
+      $(fromFile ? '#open-file' : '#json').focus();
     }
   }
 
+  $('#open-file').addEventListener('click', () => $('#workflow-file').click());
+  $('#workflow-file').addEventListener('change', async (event) => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (!file) return;
+    const request = ++fileRequest;
+    const { revision, caseRevision } = state;
+    const status = $('#json-status');
+    if (file.size > core.MAX_TEXT * 4) {
+      status.textContent = 'Import rejected · Workflow JSON is too large';
+      return;
+    }
+    status.textContent = 'Opening workflow…';
+    try {
+      const text = await file.text();
+      // A later selection, draft switch, reset or edit cancels this read.
+      if (request !== fileRequest) return;
+      if (revision !== state.revision || caseRevision !== state.caseRevision) {
+        status.textContent = 'The draft changed while reading. Open the file again.';
+        return;
+      }
+      importJson(text, true);
+    } catch {
+      if (request === fileRequest) status.textContent = 'Cannot read this file. Choose a local JSON file.';
+    }
+  });
   $('#version').addEventListener('change', (event) => showDraft(event.target.selectedIndex));
   $('#json').addEventListener('input', () => {
+    fileRequest++;
+    $('#json-status').textContent = '';
     state.editedJson = $('#json').value;
   });
   $('#download').addEventListener('click', downloadJson);
@@ -585,7 +629,10 @@
   $('#duplicate').addEventListener('click', duplicate);
   $('#reset').addEventListener('click', reset);
   $('#export').addEventListener('click', exportJson);
-  $('#import').addEventListener('click', importJson);
+  $('#import').addEventListener('click', () => {
+    fileRequest++;
+    importJson($('#json').value);
+  });
   $$('[data-add]').forEach((b) => b.addEventListener('click', () => add(b.dataset.add)));
   $$('.tab').forEach((tab) =>
     tab.addEventListener('click', () => {

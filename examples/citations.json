@@ -1,0 +1,80 @@
+{
+  "nodes": [
+    {
+      "id": "a",
+      "name": "Question",
+      "type": "input",
+      "x": 28,
+      "y": 50,
+      "config": {
+        "text": "Review the note"
+      }
+    },
+    {
+      "id": "b",
+      "name": "Source",
+      "type": "retriever",
+      "x": 28,
+      "y": 166,
+      "config": {
+        "query": "citation"
+      }
+    },
+    {
+      "id": "c",
+      "name": "Answer",
+      "type": "prompt",
+      "x": 28,
+      "y": 282,
+      "config": {
+        "template": "{{input}} — {{context}}"
+      }
+    },
+    {
+      "id": "d",
+      "name": "Check source",
+      "type": "evaluator",
+      "x": 238,
+      "y": 282,
+      "config": {
+        "expected": "citations",
+        "match": "whole"
+      }
+    },
+    {
+      "id": "e",
+      "name": "Result",
+      "type": "output",
+      "x": 238,
+      "y": 166,
+      "config": {
+        "prefix": "Report · "
+      }
+    }
+  ],
+  "notes": "Citations link to original sources. Other notes are unrelated.",
+  "cases": [
+    {
+      "id": "included",
+      "name": "Source retained",
+      "input": "Summary",
+      "expected": "original sources",
+      "match": "whole"
+    },
+    {
+      "id": "excluded",
+      "name": "Irrelevant line removed",
+      "input": "Summary",
+      "expected": "unrelated",
+      "negate": true
+    },
+    {
+      "id": "custom",
+      "name": "Use case notes",
+      "input": "Check",
+      "notes": "Citations matter. Only an internal draft.",
+      "expected": "Report · Check — Citations matter",
+      "match": "equals"
+    }
+  ]
+}

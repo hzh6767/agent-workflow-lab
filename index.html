@@ -683,11 +683,11 @@
         ><label class="hint"
           >Version
           <select id="version">
-            <option>v0.3 · baseline</option>
+            <option>Draft 1 · baseline</option>
           </select></label
         >
       </div>
-      <p id="message" role="status">Editing v0.3 · baseline</p>
+      <p id="message" role="status">Editing Draft 1 · baseline</p>
       <div class="grid">
         <aside class="panel">
           <h2>Node palette</h2>
@@ -757,10 +757,13 @@ The local runtime is deterministic. Provider keys are never transmitted by this 
           <section class="view" id="view-json" role="tabpanel" aria-labelledby="tab-json">
             <textarea id="json" class="json" spellcheck="false" aria-label="Workflow JSON"></textarea>
             <div class="json-actions">
+              <input id="workflow-file" type="file" hidden accept=".json,application/json" />
+              <button id="open-file" type="button">Open JSON file</button>
               <button id="import" type="button">Import as draft</button>
               <button id="export" type="button">Refresh JSON</button>
               <button id="download" type="button">Download current graph</button>
             </div>
+            <p class="hint" role="status" id="json-status"></p>
           </section>
           <section class="view" id="view-eval" role="tabpanel" aria-labelledby="tab-eval">
             <p class="hint">Statistics cover all runs in this draft. Checks below belong to the selected run.</p>
@@ -787,6 +790,10 @@ The local runtime is deterministic. Provider keys are never transmitted by this 
               <div id="case-score"></div>
               <div id="case-meter" aria-hidden="true"></div>
               <div id="case-compare" class="hint"></div>
+              <div class="json-actions">
+                <button id="save-results" type="button" aria-describedby="summary-hint">Download summary</button>
+              </div>
+              <div class="hint" id="summary-hint">Includes case names and IDs. Omits prompts, notes and answers.</div>
             </div>
             <div id="case-list"></div>
           </section>

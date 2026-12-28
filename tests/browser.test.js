@@ -117,6 +117,7 @@ function exercise() {
   click('#tab-cases');
   click('#run-cases');
   check($('#case-score').textContent === '2 passed · 1 to review · 0 stopped', 'Sample case outcomes');
+  check($('#save-results').offsetWidth > 0 && !$('#save-results').disabled, 'Case summary ready');
   check($('.case-failure').textContent.includes('citation'), 'Failed graph check is explained');
   check($('#run-count').textContent === '0', 'Cases do not accumulate in the single-run history');
   click('#duplicate');
@@ -127,6 +128,7 @@ function exercise() {
   check($('#case-totals').hidden && $('#case-notice').textContent.includes('Earlier'), 'Draft change');
   click('#run-cases');
   check($('#case-compare').textContent.includes('1 fixed'), 'One case fixed');
+  check($('#version').selectedOptions[0].textContent === 'Draft 2', 'Clearly named draft');
   enter('.case:first-child [data-case-field="expected"]', 'Not in this answer');
   click('#run-cases');
   check($('#case-compare').textContent.includes('1 new or edited'), 'New expectation is separate');
@@ -153,6 +155,12 @@ function exercise() {
   enter('#json', JSON.stringify(sample));
   click('#import');
   check(JSON.stringify(current().cases) === JSON.stringify(sample.cases), 'Case data round trip');
+  check($('#json-status').textContent.includes('3 cases'), 'Current panel announces import');
+  enter('#json', 'null');
+  click('#import');
+  check($('#json-status').textContent.includes('workflow object'), 'Invalid file type explained');
+  click('#export');
+  check(!$('#json-status').textContent, 'Refresh clears file status');
   const count = $('#version').options.length;
   enter('#json', JSON.stringify({ ...sample, cases: [sample.cases[0], sample.cases[0]] }));
   click('#import');
@@ -165,6 +173,7 @@ function exercise() {
   click('#capture-case');
   click('#run-cases');
   check(!$('#stop-cases').hidden, 'Four cases yield between groups');
+  check($('#save-results').disabled, 'Cannot mix a pending run with the last summary');
   click('#stop-cases');
   check($('#case-notice').textContent.includes('stopped'), 'Batch cancelled');
   click('#run-cases');

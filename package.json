@@ -5,7 +5,9 @@
   "description": "Dependency-free visual AI workflow playground with deterministic local execution and evaluation.",
   "license": "MIT",
   "scripts": {
-    "test": "node --check app.js && node --check cases-view.js && node tests/index.test.js && node tests/browser.test.js"
+    "cases": "node run-cases.js",
+    "build": "node scripts/package.js",
+    "test": "node --check app.js && node --check cases-view.js && node tests/index.test.js && node tests/distribution.test.js && node tests/browser.test.js"
   },
   "keywords": [
     "ai",

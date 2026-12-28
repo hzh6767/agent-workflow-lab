@@ -16,7 +16,7 @@
     return result;
   }
 
-  global.setupCasePanel = function ({ current, refreshJson, copyNodes, replay }) {
+  global.setupCasePanel = function ({ current, refreshJson, copyNodes, replay, saveJson }) {
     const list = $('case-list');
     let serial = 0;
     let batch = null;
@@ -29,6 +29,7 @@
       $('capture-case').title = 'Use the input, notes and full output of the selected single run.';
       $('run-cases').disabled = !!batch || !cases.length;
       $('stop-cases').hidden = !batch;
+      $('save-results').disabled = !!batch;
       $('add-case').disabled = cases.length >= core.MAX_CASES;
       $('capture-case').disabled = cases.length >= core.MAX_CASES || !viewing ||
         !!viewing.error || !viewing.output.trim() ||
@@ -285,7 +286,7 @@
           }
           const result = core.compareCases(rows, baseline());
           const open = new Set(tests.filter((_, i) => list.children[i].open).map((item) => item.id));
-          state.suite = { ...result, nodes, notes, time: now.toLocaleTimeString(),
+          state.suite = { ...result, nodes, notes, at: now, time: now.toLocaleTimeString(),
             revision: state.revision, caseRevision: state.caseRevision };
           state.baseline = [];
           batch = null;
@@ -297,6 +298,12 @@
       }
       step();
     }
+    $('save-results').addEventListener('click', () => {
+      const { suite } = current();
+      if (batch || !suite || isEarlier()) return;
+      const report = core.caseReport(suite.rows.map(core.caseOutcome), suite.at);
+      saveJson('case-summary', JSON.stringify(report, null, 2));
+    });
     $('run-cases').addEventListener('click', start);
     $('stop-cases').addEventListener('click', cancel);
     $('add-case').addEventListener('click', () => add(false));

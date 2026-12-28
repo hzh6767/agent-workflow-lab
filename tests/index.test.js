@@ -575,6 +575,34 @@ test('a prepared suite reuses only the matching notes and cannot mutate inputs o
   assert.strictEqual(next.run(3).passed, false);
 });
 
+test('a case report lists changes and failed steps without copying the underlying content', () => {
+  const results = core.compareCases([
+    { test: { id: 'a', name: 'Alpha', input: 'sensitive', expected: 'sensitive' },
+      evaluations: [{ step: 3, ok: false, expected: 'sensitive' }, { step: 4, ok: true }],
+      finalPassed: true, output: 'sensitive', passed: false },
+    { test: { id: 'b', name: 'Beta', notes: 'sensitive' }, finalPassed: null,
+      evaluations: [], error: 'Output too large', passed: false },
+  ]);
+  const when = new Date('2026-09-10T10:00:00.000Z');
+  const report = core.caseReport(results.rows.map(core.caseOutcome), when);
+  assert.deepStrictEqual(report, {
+    at: when.toISOString(), total: 2, passed: 0, review: 1, stopped: 1,
+    results: [
+      { id: 'a', name: 'Alpha', status: 'review', finalPassed: true, failedSteps: [3], change: 'new' },
+      { id: 'b', name: 'Beta', status: 'stopped', finalPassed: null, failedSteps: [],
+        change: 'new', error: 'Output too large' },
+    ],
+  });
+});
+
+test('a workflow can start with a UTF-8 BOM and must have an object at its root', () => {
+  const raw = JSON.stringify({ nodes: caseNodes });
+  assert.deepStrictEqual(core.parseWorkflow('\uFEFF' + raw), core.parseWorkflow(raw));
+  for (const invalid of ['[]', 'null', 'false', '"text"']) {
+    assert.throws(() => core.parseWorkflow(invalid), /workflow object/);
+  }
+});
+
 for (const [name, fn] of tests) {
   try {
     fn();
