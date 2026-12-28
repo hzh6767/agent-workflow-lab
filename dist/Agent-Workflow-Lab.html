@@ -1,0 +1,2436 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-FdR85kOvMXPtm9OJWPD5Vp5Zb6FhrlgmDD3Fdxj/dio=' 'sha256-Qf1tbdqG909a2kwku/u5L4+7E5I+AILtiXPAbgaPv+Q=' 'sha256-y7BCBNzD33aq6NXbYIwsqWnmZ0H5AndFaAjfkIEyXY0='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+    <meta name="generator" content="Agent Workflow Lab 0.4.0" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#17121f" />
+    <meta
+      name="description"
+      content="A local-first visual AI workflow playground with deterministic traces and evaluation."
+    />
+    <title>Agent Workflow Lab</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #17121f;
+        --panel: #241b30;
+        --panel2: #2c2140;
+        --line: #4e3d68;
+        --ink: #f5efff;
+        --muted: #b3a6c8;
+        --mint: #9af2cb;
+        --pink: #ff9fcf;
+        --yellow: #ffd278;
+        --blue: #a9c4ff;
+        --shadow: 0 18px 55px #09060e88;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-width: 320px;
+        color: var(--ink);
+        background: radial-gradient(circle at 82% 0, #50316d 0, transparent 34%), var(--bg);
+        font:
+          14px/1.5 Inter,
+          ui-sans-serif,
+          system-ui,
+          sans-serif;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      .app {
+        width: min(1480px, calc(100% - 36px));
+        margin: auto;
+        padding: 25px 0 38px;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        gap: 25px;
+        align-items: flex-end;
+        margin-bottom: 20px;
+      }
+      .kicker {
+        margin: 0 0 7px;
+        color: var(--mint);
+        font:
+          700 11px ui-monospace,
+          monospace;
+        letter-spacing: 0.18em;
+      }
+      .top h1 {
+        margin: 0;
+        font-size: clamp(2.4rem, 5vw, 4.9rem);
+        line-height: 0.9;
+        letter-spacing: -0.07em;
+      }
+      .lede {
+        max-width: 455px;
+        color: var(--muted);
+        margin: 0;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 15px;
+      }
+      .toolbar button,
+      .toolbar select {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 9px 12px;
+        color: var(--ink);
+        background: #21182e;
+      }
+      .toolbar .primary {
+        border-color: var(--mint);
+        color: #10251d;
+        background: var(--mint);
+        font-weight: 800;
+      }
+      .toolbar .danger {
+        color: #ffc0cf;
+        border-color: #78455f;
+      }
+      .toolbar .spacer {
+        flex: 1;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 310px 1fr 330px;
+        gap: 15px;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: linear-gradient(145deg, #2a1d39, #21182e);
+        box-shadow: var(--shadow);
+        padding: 16px;
+      }
+      .panel h2 {
+        margin: 0 0 11px;
+        font-size: 1rem;
+      }
+      .palette {
+        display: grid;
+        gap: 8px;
+      }
+      .palette button {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 11px;
+        color: var(--ink);
+        text-align: left;
+        background: #251a35;
+      }
+      .palette button:hover {
+        border-color: var(--mint);
+        transform: translateX(2px);
+      }
+      .palette small {
+        color: var(--muted);
+      }
+      .field {
+        display: grid;
+        gap: 6px;
+        margin-top: 12px;
+      }
+      .field label,
+      .hint {
+        color: var(--muted);
+        font-size: 0.77rem;
+      }
+      .field input,
+      .field textarea,
+      .field select {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 8px 9px;
+        color: var(--ink);
+        background: #171220;
+      }
+      .field textarea {
+        min-height: 100px;
+        resize: vertical;
+      }
+      .graph-wrap {
+        min-width: 0;
+        background: #1a1425;
+      }
+      .graph {
+        position: relative;
+        height: 410px;
+        overflow: auto;
+        border: 1px dashed #5c4774;
+        border-radius: 9px;
+        background: radial-gradient(circle, #3a2a51 1px, transparent 1px);
+        background-size: 22px 22px;
+      }
+      .graph::before {
+        content: 'WORKFLOW CANVAS / LOCAL RUNTIME';
+        position: absolute;
+        top: 14px;
+        left: 16px;
+        color: #b3a6c8;
+        font:
+          700 10px ui-monospace,
+          monospace;
+        letter-spacing: 0.15em;
+      }
+      .node {
+        position: absolute;
+        width: 176px;
+        height: 88px;
+        z-index: 1;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: #2a2039;
+        box-shadow: 0 8px 18px #09060e66;
+        cursor: pointer;
+      }
+      .node.selected {
+        border-color: var(--mint);
+        box-shadow:
+          0 0 0 2px #9af2cb33,
+          0 8px 18px #09060e66;
+      }
+      .node:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 3px;
+      }
+      .node header {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        align-items: center;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 0.72rem;
+      }
+      .node header strong {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--ink);
+        font-size: 0.88rem;
+      }
+      .node p {
+        margin: 0;
+        color: #d6cce4;
+        font-size: 0.78rem;
+        min-height: 2.3em;
+      }
+      .port {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--mint);
+        box-shadow: 0 0 8px var(--mint);
+      }
+      .edge {
+        position: absolute;
+        pointer-events: none;
+        height: 2px;
+        transform-origin: left center;
+        background: linear-gradient(90deg, var(--mint), var(--pink));
+        opacity: 0.72;
+      }
+      .trace {
+        display: grid;
+        gap: 8px;
+        max-height: 320px;
+        overflow: auto;
+      }
+      .trace-row {
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #21182e;
+      }
+      .trace-row strong {
+        display: block;
+        color: var(--mint);
+        font-size: 0.8rem;
+      }
+      .trace-row span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.76rem;
+        margin-top: 3px;
+      }
+      .trace-row.fail strong {
+        color: var(--yellow);
+      }
+      .output {
+        margin-top: 14px;
+        border: 1px solid #6d578a;
+        border-radius: 8px;
+        padding: 12px;
+        color: #e9def6;
+        background: #1a1425;
+        min-height: 100px;
+        white-space: pre-wrap;
+      }
+      .runs {
+        display: grid;
+        gap: 8px;
+        max-height: 220px;
+        overflow: auto;
+      }
+      .run {
+        padding: 9px;
+        border-bottom: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .run[aria-pressed='true'] {
+        border-color: var(--mint);
+      }
+      .run-context {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 12px 0 0;
+        color: var(--mint);
+        font-size: 0.82rem;
+      }
+      .run-context[hidden] {
+        display: none;
+      }
+      .run-context.earlier,
+      .run-context.stopped {
+        color: var(--yellow);
+      }
+      .run-context span {
+        flex: 1 1 180px;
+      }
+      .run strong {
+        color: var(--ink);
+      }
+      .badges {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        margin: 12px 0;
+      }
+      .badge {
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        padding: 3px 7px;
+        color: var(--blue);
+        font-size: 0.7rem;
+      }
+      .badge.ok {
+        color: var(--mint);
+        border-color: #477a66;
+      }
+      .tabs {
+        display: flex;
+        gap: 8px;
+        margin: 15px 0;
+      }
+      .tab {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 8px 11px;
+        color: var(--muted);
+        background: #21182e;
+      }
+      .tab.active {
+        color: var(--ink);
+        border-color: var(--pink);
+      }
+      .view {
+        display: none;
+      }
+      .view.active {
+        display: block;
+      }
+      .json {
+        width: 100%;
+        height: 260px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 10px;
+        color: var(--ink);
+        background: #171220;
+        font:
+          12px/1.45 ui-monospace,
+          monospace;
+      }
+      .eval {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+      .metric {
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #21182e;
+      }
+      .metric span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.75rem;
+      }
+      .metric strong {
+        display: block;
+        color: var(--mint);
+        font-size: 1.35rem;
+        margin-top: 4px;
+      }
+      @media (max-width: 1200px) {
+        .grid {
+          grid-template-columns: 280px 1fr;
+        }
+        .grid > .panel:last-child {
+          grid-column: 1/-1;
+        }
+        .trace {
+          max-height: 210px;
+        }
+      }
+      @media (max-width: 800px) {
+        .app {
+          width: min(100% - 20px, 1480px);
+        }
+        .top {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .graph-wrap {
+          min-height: 530px;
+        }
+        .eval {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      .panel,
+      .grid,
+      .field {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .field > * {
+        min-width: 0;
+      }
+      .field button,
+      .json-actions button,
+      .run-context button,
+      button.run {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 9px 12px;
+        background: #21182e;
+        color: var(--ink);
+      }
+      .field .danger {
+        color: var(--pink);
+      }
+      .move-controls,
+      .json-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 8px 0;
+      }
+      .move-controls button {
+        flex: 1;
+      }
+      button.run {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        text-align: left;
+        justify-content: space-between;
+      }
+      .run span,
+      #message {
+        color: var(--mint);
+      }
+      #message {
+        min-height: 1.5em;
+        overflow-wrap: anywhere;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.55;
+      }
+      button:enabled:hover,
+      button:focus-visible {
+        border-color: var(--mint);
+      }
+      button:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      .tabs {
+        flex-wrap: wrap;
+      }
+      .output {
+        max-height: 280px;
+        overflow: auto;
+      }
+      .node .port {
+        flex: none;
+      }
+      @media (max-width: 800px) {
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .palette {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .palette button {
+          flex-direction: column;
+        }
+      }
+      .case-actions {
+        margin-bottom: 6px;
+      }
+      .case-actions button,
+      .case-editor button {
+        font-size: .84rem;
+      }
+      #case-notice {
+        color: var(--mint);
+        margin: 8px 0;
+        overflow-wrap: anywhere;
+      }
+      #case-notice[data-warning] {
+        color: var(--yellow);
+      }
+      #case-totals {
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        margin: 10px 0;
+        background: #241b30;
+        font-variant-numeric: tabular-nums;
+      }
+      #case-score {
+        font-weight: 650;
+        letter-spacing: -.01em;
+      }
+      #case-meter {
+        height: 5px;
+        overflow: hidden;
+        display: flex;
+        gap: 3px;
+        border-radius: 3px;
+        margin: 10px 0 6px;
+      }
+      #case-meter > * {
+        min-width: 3px;
+        background: currentColor;
+      }
+      #case-list {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+      .case {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: #21182e;
+        overflow-wrap: anywhere;
+      }
+      .case[open] {
+        border-color: #86719f;
+      }
+      .case > summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        cursor: pointer;
+        padding: 13px;
+        border-radius: 8px;
+        font-weight: 620;
+      }
+      .case > summary::-webkit-details-marker {display:none}
+      .case > summary::before {
+        content: "+";
+        color: var(--muted);
+        font: 16px/1 monospace;
+      }
+      .case[open] > summary::before {content:"−"}
+      .case > summary:hover {background:var(--panel2)}
+      .case summary:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: -2px;
+      }
+      .case-name {
+        flex: 1 1 120px;
+        min-width: 0;
+      }
+      .case-status {
+        font: 650 .73rem/1.45 ui-monospace, monospace;
+        color: var(--muted);
+      }
+      [data-verdict="passed"] {color: var(--mint)}
+      [data-verdict="review"] {color: var(--yellow)}
+      [data-verdict="stopped"] {color: var(--pink)}
+      .case-editor {
+        padding: 0 13px 13px;
+        margin: 0;
+        display: grid;
+        gap: 10px;
+        grid-template-columns: minmax(0,1fr);
+      }
+      .case-editor label {
+        display: grid;
+        gap: 4px;
+        font-size: .8rem;
+        color: var(--muted);
+        min-width: 0;
+      }
+      .case-editor textarea,
+      .case-editor input,
+      .case-editor select {
+        font-size: .88rem;
+      }
+      .case-editor textarea {min-height:68px}
+      .case-editor .choice {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--ink);
+        font-size: .85rem;
+      }
+      .case-editor .choice input {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--mint);
+        margin: 0;
+        flex: none;
+      }
+      .case-rule {
+        display: grid;
+        grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr));
+        gap: 8px 12px;
+      }
+      .case-answer {
+        padding: 11px;
+        border-radius: 7px;
+        background: var(--bg);
+      }
+      .case-answer p {margin:0 0 6px}
+      .case-failure {color:var(--pink);font-size:.82rem}
+      .case-answer .output {
+        min-height: 0;
+        padding: 8px;
+        margin: 8px 0;
+        font-size: .83rem;
+        white-space: pre-wrap;
+      }
+      .case-answer summary {cursor:pointer;color:var(--blue)}
+      .case-answer ol {padding-left:19px}
+      .case-answer li {margin:5px 0}
+      .case-editor [hidden] {display:none}
+      .case-editor .case-replay {margin-top:10px}
+      .case-editor .remove-case {justify-self:end}
+      @media(max-width:480px) {
+        .tabs {gap:5px}
+        .tab {font-size:.82rem;padding:9px 8px}
+        .case-actions button {flex:1 0 auto}
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div>
+          <p class="kicker">AGENT ORCHESTRATION / PLAYGROUND 02</p>
+          <h1>Agent Workflow Lab</h1>
+        </div>
+        <p class="lede">
+          Compose small, inspectable AI steps. Run them locally, see every trace, version the graph, and
+          evaluate output quality before adding a real provider.
+        </p>
+      </header>
+      <div class="toolbar">
+        <button class="primary" id="run" type="button">Run workflow</button
+        ><button id="validate" type="button">Validate graph</button
+        ><button id="duplicate" type="button">Duplicate workflow</button
+        ><button id="reset" class="danger" type="button">Reset sample</button><span class="spacer"></span
+        ><label class="hint"
+          >Version
+          <select id="version">
+            <option>Draft 1 · baseline</option>
+          </select></label
+        >
+      </div>
+      <p id="message" role="status">Editing Draft 1 · baseline</p>
+      <div class="grid">
+        <aside class="panel">
+          <h2>Node palette</h2>
+          <div class="palette">
+            <button data-add="input"><span>Input</span><small>payload</small></button
+            ><button data-add="prompt"><span>Prompt</span><small>template</small></button
+            ><button data-add="transform"><span>Transform</span><small>shape text</small></button
+            ><button data-add="retriever"><span>Retriever</span><small>local notes</small></button
+            ><button data-add="tool"><span>Tool</span><small>safe utility</small></button
+            ><button data-add="evaluator"><span>Evaluator</span><small>quality check</small></button
+            ><button data-add="output"><span>Output</span><small>publish result</small></button>
+          </div>
+          <div class="field">
+            <label for="notes">Local context notes</label
+            ><textarea id="notes">
+The local runtime is deterministic. Provider keys are never transmitted by this static demo. Citations help readers verify each answer.</textarea>
+          </div>
+          <p class="hint">
+            Select a node to edit its settings. Use Earlier and Later to change the numbered execution
+            order. Press Delete on a focused node to remove it.
+          </p>
+        </aside>
+        <section class="panel graph-wrap">
+          <div id="graph" class="graph" role="group" aria-label="Workflow graph"></div>
+          <div class="run-context" id="run-context" hidden>
+            <span id="run-summary" role="status"></span>
+            <button id="open-run" type="button">Open run as draft</button>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Result views">
+            <button
+              class="tab active"
+              id="tab-trace"
+              role="tab"
+              aria-selected="true"
+              aria-controls="view-trace"
+              data-view="trace"
+            >
+              Trace</button
+            ><button
+              class="tab"
+              id="tab-json"
+              role="tab"
+              aria-selected="false"
+              aria-controls="view-json"
+              data-view="json"
+            >
+              JSON</button
+            ><button
+              class="tab"
+              id="tab-eval"
+              role="tab"
+              aria-selected="false"
+              aria-controls="view-eval"
+              data-view="eval"
+            >
+              Evaluate
+            </button>
+            <button class="tab" id="tab-cases" role="tab" aria-selected="false"
+              aria-controls="view-cases" data-view="cases">Cases</button>
+          </div>
+          <section class="view active" id="view-trace" role="tabpanel" aria-labelledby="tab-trace">
+            <div id="trace" class="trace" aria-live="polite">
+              <p class="hint">Run the workflow to see node outputs.</p>
+            </div>
+            <div id="output" class="output" aria-live="polite">No output yet.</div>
+          </section>
+          <section class="view" id="view-json" role="tabpanel" aria-labelledby="tab-json">
+            <textarea id="json" class="json" spellcheck="false" aria-label="Workflow JSON"></textarea>
+            <div class="json-actions">
+              <input id="workflow-file" type="file" hidden accept=".json,application/json" />
+              <button id="open-file" type="button">Open JSON file</button>
+              <button id="import" type="button">Import as draft</button>
+              <button id="export" type="button">Refresh JSON</button>
+              <button id="download" type="button">Download current graph</button>
+            </div>
+            <p class="hint" role="status" id="json-status"></p>
+          </section>
+          <section class="view" id="view-eval" role="tabpanel" aria-labelledby="tab-eval">
+            <p class="hint">Statistics cover all runs in this draft. Checks below belong to the selected run.</p>
+            <div class="eval" role="status">
+              <div class="metric"><span>Runs</span><strong id="run-count">0</strong></div>
+              <div class="metric"><span>Pass rate</span><strong id="pass-rate">—</strong></div>
+              <div class="metric"><span>Median latency</span><strong id="median">—</strong></div>
+            </div>
+            <div id="eval-log" class="trace" style="margin-top: 12px" aria-live="polite">
+              <p class="hint">Run the built-in checks after a workflow run.</p>
+            </div>
+          </section>
+          <section class="view" id="view-cases" role="tabpanel" aria-labelledby="tab-cases">
+            <div class="toolbar case-actions">
+              <button id="run-cases" class="primary" type="button">Run cases</button>
+              <button id="stop-cases" type="button" hidden>Stop</button>
+              <button id="add-case" type="button">Add case</button>
+              <button id="capture-case" type="button" disabled>Use selected run</button>
+            </div>
+            <p class="hint">Each case replaces the Input text. It must pass both its final answer check
+              and any evaluators in the graph. Case results stay separate from single runs.</p>
+            <div id="case-notice" role="status"></div>
+            <div id="case-totals" hidden>
+              <div id="case-score"></div>
+              <div id="case-meter" aria-hidden="true"></div>
+              <div id="case-compare" class="hint"></div>
+              <div class="json-actions">
+                <button id="save-results" type="button" aria-describedby="summary-hint">Download summary</button>
+              </div>
+              <div class="hint" id="summary-hint">Includes case names and IDs. Omits prompts, notes and answers.</div>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </section>
+        <aside class="panel">
+          <h2>Inspector</h2>
+          <div id="inspector" class="field">
+            <p class="hint">Select a node to edit its configuration.</p>
+          </div>
+          <h2 style="margin-top: 18px">Run history</h2>
+          <div id="runs" class="runs" aria-live="polite" aria-label="Run history">
+            <p class="hint">No runs yet.</p>
+          </div>
+          <div class="badges">
+            <span class="badge ok">LOCAL ONLY</span><span class="badge">ALLOW-LISTED</span
+            ><span class="badge">TRACEABLE</span>
+          </div>
+        </aside>
+      </div>
+      <p class="hint" style="margin-top: 16px">
+        Static demo · deterministic local execution · no network requests · provider credentials are
+        never stored.
+      </p>
+    </main>
+    <script>/* Agent Workflow Lab - pure workflow engine.
+   Loaded by index.html as a classic script (works from file://) and required
+   directly by tests/index.test.js. Nothing here touches the DOM or the network,
+   so every function is deterministic and directly testable. */
+(function (global) {
+  'use strict';
+  const MAX_NODES = 50;
+  const MAX_CASES = 20;
+  const MAX_TEXT = 1_000_000;
+  const OPERATIONS = {
+    transform: ['summarize', 'uppercase', 'json'],
+    tool: ['count', 'timestamp'],
+  };
+  const MATCH_MODES = {
+    contains: 'Contains',
+    whole: 'Whole word or phrase',
+    equals: 'Full text',
+  };
+  const TYPES = {
+    input: { hint: 'payload', field: 'text', label: 'Input text' },
+    prompt: { hint: 'template', field: 'template', label: 'Prompt template' },
+    transform: {
+      hint: 'shape text',
+      field: 'operation',
+      label: 'Operation: uppercase, summarize, json',
+    },
+    retriever: { hint: 'local notes', field: 'query', label: 'Lookup phrase' },
+    tool: { hint: 'safe utility', field: 'operation', label: 'Tool: count, timestamp' },
+    evaluator: { hint: 'quality check', field: 'expected', label: 'Expected phrase' },
+    output: { hint: 'publish result', field: 'prefix', label: 'Output prefix' },
+  };
+  function isType(type) {
+    return typeof type === 'string' && Object.prototype.hasOwnProperty.call(TYPES, type);
+  }
+  function nodeHint(type) {
+    return isType(type) ? TYPES[type].hint : String(type);
+  }
+  function fieldFor(type) {
+    return isType(type) ? TYPES[type] : { hint: 'value', field: 'value', label: 'Value' };
+  }
+  function orderNodes(nodes) {
+    return (Array.isArray(nodes) ? [...nodes] : []).sort(
+      (a, b) => (Number(a && a.x) || 0) - (Number(b && b.x) || 0),
+    );
+  }
+  // Preserve left-to-right execution, including ties, in a three-row path.
+  function arrange(nodes) {
+    return nodes.map((node, position) => {
+      const column = Math.floor(position / 3);
+      const row = position % 3;
+      return { ...node, x: 20 + column * 210, y: 52 + (column % 2 ? 2 - row : row) * 116 };
+    });
+  }
+
+  function moveNode(nodes, id, step) {
+    const ordered = orderNodes(nodes);
+    const index = ordered.findIndex((node) => node.id === id);
+    const target = index + step;
+    if (index < 0 || target < 0 || target >= ordered.length) return nodes;
+    const [moving] = ordered.splice(index, 1);
+    ordered.splice(target, 0, moving);
+    return arrange(ordered);
+  }
+
+  function interpolate(template, input, context) {
+    const inText = String(input ?? '');
+    const ctxText = String(context ?? '');
+    const source = String(template ?? '');
+    if (source.length > MAX_TEXT) throw new Error('Template exceeds the local text limit');
+    let inserted = 0;
+    const result = source.replace(/{{(input|context)}}/g, (_, key) => {
+      const replacement = key === 'input' ? inText : ctxText;
+      inserted += replacement.length;
+      if (inserted > MAX_TEXT) throw new Error('Prompt exceeds the local text limit');
+      return replacement;
+    });
+    if (result.length > MAX_TEXT) throw new Error('Prompt exceeds the local text limit');
+    return result;
+  }
+
+  function normalized(text) {
+    return String(text ?? '').normalize('NFKC').toLowerCase();
+  }
+  function words(text) {
+    return text.match(
+      /\p{Script=Han}+|\p{N}{4}-\p{N}{2}-\p{N}{2}(?!\p{N})|\p{N}+(?:\.\p{N}+)+|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}_])+/gu,
+    ) || [];
+  }
+
+  // Select a sentence once, in retriever order. A later retriever can count
+  // the same evidence without inflating the prompt or its text budget.
+  function contextPlan(nodes, notes) {
+    const source = String(notes ?? '');
+    if (source.length > MAX_TEXT) throw new Error('Notes exceed the local text limit');
+    const selectors = new Map();
+    const terms = new Map();
+    const han = new Map();
+    for (const node of nodes) {
+      if (node?.type !== 'retriever') continue;
+      const selection = { sentences: [], count: 0, preview: '' };
+      selectors.set(node, selection);
+      for (const word of new Set(words(normalized(node.config?.query)))) {
+        const index = /\p{Script=Han}/u.test(word) ? han : terms;
+        if (!index.has(word)) index.set(word, []);
+        index.get(word).push(selection);
+      }
+    }
+    if (!selectors.size) return { text: source, selectors };
+    const seen = new Set();
+    let length = 0;
+    // A period or question mark inside 1935.3, a URL or a domain is data.
+    const sentences = source.split(/[。！？\r\n]+|[.!?](?=\s|$)/u);
+    for (const part of sentences) {
+      const sentence = part.trim();
+      if (!sentence || seen.has(sentence)) continue;
+      const text = normalized(sentence);
+      const matches = new Set();
+      if (terms.size) {
+        for (const token of words(text)) {
+          for (const match of terms.get(token) || []) matches.add(match);
+          if (/^\d{4}-\d{2}-\d{2}$/u.test(token)) {
+            for (const match of terms.get(token.slice(0, 4)) || []) matches.add(match);
+          }
+          // Preserve singular lookups such as "citation" in "citations".
+          if (/^[a-z]{3,}s$/u.test(token) && !/(ss|us|is)$/u.test(token)) {
+            for (const match of terms.get(token.slice(0, -1)) || []) matches.add(match);
+          }
+        }
+      }
+      for (const [phrase, entries] of han) {
+        if (text.includes(phrase)) for (const match of entries) matches.add(match);
+      }
+      if (!matches.size) continue;
+      seen.add(sentence);
+      let added = false;
+      for (const selection of selectors.values()) {
+        if (!matches.has(selection)) continue;
+        selection.count++;
+        if (!selection.preview) selection.preview = sentence.slice(0, 200);
+        if (added) continue;
+        length += sentence.length + (selection.sentences.length ? 2 : length ? 1 : 0);
+        if (length > MAX_TEXT) throw new Error('Selected context exceeds the local text limit');
+        selection.sentences.push(sentence);
+        added = true;
+      }
+    }
+    const text = [...selectors.values()]
+      .map((selection) => selection.sentences.join('. '))
+      .filter(Boolean)
+      .join(' ');
+    return { text, selectors };
+  }
+  function selectContext(notes, query) {
+    return contextPlan([{ type: 'retriever', config: { query } }], notes).text;
+  }
+  function checkOperation(type, operation) {
+    if (operation && !OPERATIONS[type].includes(operation)) {
+      throw new Error('Unsupported ' + type + ' operation. Choose ' + OPERATIONS[type].join(', '));
+    }
+  }
+  function applyTransform(value, operation) {
+    checkOperation('transform', operation);
+    const text = String(value == null ? '' : value);
+    if (operation === 'uppercase') return text.toUpperCase();
+    if (operation === 'json') return JSON.stringify({ text: text, length: text.length });
+    return text
+      .split(/(?<=[.!?])\s+|(?<=[。！？])/)
+      .slice(0, 2)
+      .join(' ');
+  }
+  function applyTool(value, operation, now) {
+    checkOperation('tool', operation);
+    const text = String(value == null ? '' : value);
+    if (operation === 'timestamp') {
+      const at = now instanceof Date ? now : new Date(now == null ? Date.now() : now);
+      return text + ' @ ' + at.toISOString();
+    }
+    return text + ' [words=' + text.trim().split(/\s+/).filter(Boolean).length + ']';
+  }
+  // A whole phrase must have clear boundaries. Keep decimals, grouped numbers
+  // and ISO dates together even when the expected value ends in a digit.
+  function wholeAt(text, start, end) {
+    const before = text.slice(Math.max(0, start - 3), start);
+    const after = text.slice(end, end + 3);
+    return !(
+      /[\p{L}\p{M}\p{N}_]$/u.test(before) ||
+      /^[\p{L}\p{M}\p{N}_]/u.test(after) ||
+      (/\p{N}[.,-]$/u.test(before) && /^\p{N}/u.test(text.slice(start, start + 2))) ||
+      (/^[.,-]\p{N}/u.test(after) && /\p{N}$/u.test(text.slice(Math.max(0, end - 2), end)))
+    );
+  }
+
+  function hasWholePhrase(text, phrase) {
+    if (phrase.length > text.length) return false;
+    // Prefix lengths keep the scan linear on repeated and overlapping text.
+    const prefix = new Uint32Array(phrase.length);
+    for (let i = 1, j = 0; i < phrase.length; i++) {
+      while (j && phrase[i] !== phrase[j]) j = prefix[j - 1];
+      if (phrase[i] === phrase[j]) j++;
+      prefix[i] = j;
+    }
+    for (let i = 0, j = 0; i < text.length; i++) {
+      while (j && text[i] !== phrase[j]) j = prefix[j - 1];
+      if (text[i] === phrase[j]) j++;
+      if (j !== phrase.length) continue;
+      if (wholeAt(text, i + 1 - j, i + 1)) return true;
+      j = prefix[j - 1];
+    }
+    return false;
+  }
+
+  function evaluate(value, expected, match = 'contains') {
+    if (!Object.hasOwn(MATCH_MODES, match)) throw new Error('Unsupported evaluator match mode');
+    const want = String(expected ?? '').trim().toLowerCase();
+    if (!want) return false;
+    if (want.length > MAX_TEXT) throw new Error('Expected phrase exceeds the local text limit');
+    const text = String(value ?? '').toLowerCase();
+    if (match === 'contains') return text.includes(want);
+    const target = want.normalize('NFC');
+    const actual = text.normalize('NFC');
+    return match === 'equals' ? actual.trim() === target : hasWholePhrase(actual, target);
+  }
+
+  function validateGraph(nodes) {
+    const ordered = orderNodes(nodes);
+    const warnings = [];
+    const count = (type) => ordered.filter((n) => n?.type === type).length;
+    if (ordered.length > MAX_NODES) warnings.push('reduce the graph to ' + MAX_NODES + ' nodes');
+    if (!count('input') || !count('output')) warnings.push('add input and output nodes');
+    if (count('input') && ordered[0]?.type !== 'input') warnings.push('place input first');
+    if (count('output') && ordered.at(-1)?.type !== 'output') warnings.push('place output last');
+    if (count('input') > 1) warnings.push('later inputs replace earlier work');
+    if (count('output') > 1) warnings.push('each output adds its own prefix');
+    if (
+      count('retriever') &&
+      !ordered.some((n) => n?.type === 'prompt' && String(n.config?.template).includes('{{context}}'))
+    ) {
+      warnings.push('use {{context}} in a prompt to include retrieved notes');
+    }
+    ordered.forEach((node, index) => {
+      const warn = (reason) => warnings.push('step ' + (index + 1) + ' · ' + reason);
+      if (!isType(node?.type)) return warn('unsupported node');
+      const { type } = node;
+      const config = node.config || {};
+      if (Object.hasOwn(OPERATIONS, type)) {
+        try {
+          checkOperation(type, config.operation);
+        } catch (error) {
+          warn(error.message);
+        }
+      }
+      if (type === 'evaluator') {
+        if (!String(config.expected ?? '').trim()) warn('set an expected phrase');
+        if (config.match && !Object.hasOwn(MATCH_MODES, config.match)) warn('choose a match mode');
+      }
+      if (type === 'prompt' && !String(config.template ?? '').trim()) warn('set a prompt template');
+      if (type === 'retriever' && !words(normalized(config.query)).length) warn('enter a lookup term');
+    });
+    return warnings;
+  }
+  /* A run passes only when it has evaluators and every one of them passed.
+   null means "no evaluators", which is neither a pass nor a failure. */
+  function runPassed(evaluations) {
+    return Array.isArray(evaluations) && evaluations.length > 0 ? evaluations.every((e) => e.ok) : null;
+  }
+  function median(values) {
+    const sorted = (Array.isArray(values) ? values : [])
+      .map(Number)
+      .filter((n) => Number.isFinite(n))
+      .sort((a, b) => a - b);
+    if (!sorted.length) return null;
+    const mid = sorted.length >> 1;
+    return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  }
+  /* Import validation: allow-listed types, string ids, numeric coordinates, and
+   every config value coerced to a string so execute() can never call a method
+   on a non-string. */
+  function normalizeNodes(nodes, limit) {
+    const max = limit || MAX_NODES;
+    if (!Array.isArray(nodes) || nodes.length > max) throw new Error('Invalid graph');
+    const seen = new Set();
+    return nodes
+      .filter((n) => {
+        if (!(n && isType(n.type) && typeof n.id === 'string' && n.id.trim())) return false;
+        if (seen.has(n.id)) return false;
+        seen.add(n.id);
+        return true;
+      })
+      .map((n) => {
+        const src = n.config && typeof n.config === 'object' && !Array.isArray(n.config) ? n.config : {};
+        const config = {};
+        for (const key of Object.keys(src)) {
+          const v = src[key];
+          config[key] = v == null ? '' : typeof v === 'string' ? v : String(v);
+        }
+        return {
+          id: n.id,
+          type: n.type,
+          name: typeof n.name === 'string' && n.name ? n.name : n.type,
+          x: Number.isFinite(Number(n.x)) ? Number(n.x) : 0,
+          y: Number.isFinite(Number(n.y)) ? Number(n.y) : 0,
+          config,
+        };
+      });
+  }
+  // Keep a case's final-output assertion separate from checks inside the graph.
+  // Absence of "notes" means use the draft's notes. The empty string is an
+  // intentional override, useful for checking missing context.
+  function normalizeCases(cases) {
+    if (!Array.isArray(cases) || cases.length > MAX_CASES) {
+      throw new Error('Provide up to ' + MAX_CASES + ' test cases');
+    }
+    const seen = new Set();
+    let size = 0;
+    return cases.map((item, index) => {
+      const label = 'Case ' + (index + 1);
+      const problem = (what) => { throw new Error(label + ' · ' + what); };
+      if (!item || typeof item !== 'object' || Array.isArray(item)) problem('use a case object');
+      const { id, input, expected, match = 'contains', negate = false } = item;
+      if (typeof id !== 'string' || !id.trim() || id.length > 100 || seen.has(id)) {
+        problem('use a unique ID of 1–100 characters');
+      }
+      seen.add(id);
+      if (typeof input !== 'string' || typeof expected !== 'string') {
+        problem('input and expected must be text');
+      }
+      if (typeof match !== 'string' || !Object.hasOwn(MATCH_MODES, match)) {
+        problem('choose a supported match mode');
+      }
+      if (typeof negate !== 'boolean') problem('negate must be true or false');
+      const name = item.name === undefined ? label : item.name;
+      if (typeof name !== 'string' || name.length > 100) problem('use a name of up to 100 characters');
+      const row = { id, name, input, expected, match, negate };
+      if (Object.hasOwn(item, 'notes')) {
+        if (typeof item.notes !== 'string') problem('notes must be text');
+        row.notes = item.notes;
+      }
+      size += id.length + name.length + input.length + expected.length + (row.notes || '').length;
+      if (size > MAX_TEXT) throw new Error('Cases exceed the local text limit');
+      return row;
+    });
+  }
+
+  function parseWorkflow(raw, fallbackNotes = '') {
+    if (typeof raw !== 'string' || raw.length > MAX_TEXT) throw new Error('Workflow JSON is too large');
+    const data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('Expected a workflow object with nodes');
+    }
+    const nodes = normalizeNodes(data.nodes);
+    if (!nodes.length || nodes.length !== data.nodes.length) {
+      throw new Error('Use supported node types and unique, nonempty IDs');
+    }
+    if (data.notes != null && typeof data.notes !== 'string') throw new Error('Notes must be text');
+    const hasOverlap = nodes.some(
+      (a, i) =>
+        a.x < 0 ||
+        a.y < 0 ||
+        a.x > 15000 ||
+        a.y > 15000 ||
+        nodes.slice(i + 1).some((b) => Math.abs(a.x - b.x) < 176 && Math.abs(a.y - b.y) < 88),
+    );
+    return {
+      nodes: hasOverlap ? arrange(orderNodes(nodes)) : nodes,
+      notes: data.notes ?? fallbackNotes,
+      ...(Object.hasOwn(data, 'cases') ? { cases: normalizeCases(data.cases) } : {}),
+    };
+  }
+
+  /* Retriever nodes produce the {{context}} for Prompt nodes. Their selections are
+   resolved before the walk, so a retriever placed to the right of the prompt
+   still feeds it. A graph with retriever nodes uses their (possibly empty)
+   selection; a graph without one falls back to the raw notes panel. */
+  function runContext(nodes, notes) {
+    return contextPlan(Array.isArray(nodes) ? nodes : [], notes).text;
+  }
+  function runWorkflow(nodes, notes, options) {
+    return executeNodes(nodes, notes, options, contextPlan);
+  }
+  function executeNodes(nodes, notes, options, select) {
+    const opts = options || {};
+    const trace = [];
+    const evaluations = [];
+    let value = '';
+    let error = null;
+    const ordered = orderNodes(nodes);
+    let plan;
+    try {
+      if (ordered.length > MAX_NODES) throw new Error('Workflow exceeds the node limit');
+      plan = select(ordered, notes);
+    } catch (err) {
+      error = err.message || String(err);
+      trace.push({ name: 'Notes', type: 'retriever', detail: 'Error: ' + error });
+      return { output: '', trace, evaluations, passed: false, error };
+    }
+    for (const n of ordered) {
+      if (!n || typeof n !== 'object') {
+        error = 'Invalid node';
+        trace.push({ name: 'Workflow', type: 'invalid', detail: 'Error: ' + error });
+        break;
+      }
+      const config = n.config || {};
+      const before = value;
+      let detail = null;
+      try {
+        switch (n.type) {
+          case 'input':
+            value = String(config.text == null ? '' : config.text);
+            break;
+          case 'prompt':
+            value = interpolate(config.template, before, plan.text);
+            break;
+          case 'retriever': {
+            const selection = plan.selectors.get(n);
+            detail = selection.count
+              ? 'Context selected: ' + selection.preview + ' · ' +
+                selection.sentences.length + ' new, ' + selection.count + ' matched'
+              : 'No matching sentences in notes';
+            break;
+          }
+          case 'transform':
+            value = applyTransform(value, config.operation);
+            break;
+          case 'tool':
+            value = applyTool(value, config.operation, opts.now);
+            break;
+          case 'evaluator': {
+            const match = config.match || 'contains';
+            const ok = evaluate(value, config.expected, match);
+            evaluations.push({
+              name: n.name,
+              expected: String(config.expected == null ? '' : config.expected),
+              match,
+              step: trace.length + 1,
+              ok,
+            });
+            // Evaluation is observational. A later check must never match a
+            // verdict inserted by an earlier evaluator.
+            detail = ok ? 'PASS' : 'REVIEW';
+            break;
+          }
+          case 'output':
+            value = String(config.prefix == null ? '' : config.prefix) + value;
+            break;
+          default:
+            throw new Error('Unsupported node type: ' + n.type);
+        }
+        if (value.length > MAX_TEXT) throw new Error('Output exceeds the local text limit');
+        trace.push({
+          name: n.name,
+          type: n.type,
+          detail: detail || (value === before ? 'No change' : value.slice(0, 240)),
+        });
+      } catch (err) {
+        value = before;
+        error = err && err.message ? err.message : String(err);
+        trace.push({ name: n.name, type: n.type, detail: 'Error: ' + error });
+        break;
+      }
+    }
+    return {
+      output: value,
+      trace: trace,
+      evaluations: evaluations,
+      passed: error ? false : runPassed(evaluations),
+      error: error,
+    };
+  }
+  function caseWorkflow(nodes, notes, item) {
+    if (nodes.filter((node) => node.type === 'input').length !== 1) {
+      throw new Error('Test cases require exactly one Input node');
+    }
+    return {
+      nodes: nodes.map((node) => {
+        const config = { ...node.config };
+        if (node.type === 'input') config.text = item.input;
+        return { ...node, config };
+      }),
+      notes: Object.hasOwn(item, 'notes') ? item.notes : notes,
+    };
+  }
+
+  function prepareCases(nodes, notes, cases, options = {}) {
+    const tests = normalizeCases(cases);
+    const blank = tests.find((test) => !test.expected.trim());
+    if (blank) throw new Error('Set an expected phrase for ' + (blank.name || blank.id));
+    const snapshot = caseWorkflow(nodes, notes, { input: '' });
+    const input = snapshot.nodes.find((n) => n.type === 'input');
+    const now = new Date(options.now ?? Date.now());
+    // Retrieval depends on the retriever nodes and notes alone. Keep the
+    // exact retriever objects and their selections private to this batch.
+    const plans = new Map();
+    const select = (ordered, text) => {
+      if (!plans.has(text)) plans.set(text, contextPlan(ordered, text));
+      return plans.get(text);
+    };
+    return {
+      count: tests.length,
+      run(index) {
+        if (!Number.isInteger(index) || !tests[index]) throw new Error('Unknown case');
+        const test = tests[index];
+        input.config.text = test.input;
+        const text = Object.hasOwn(test, 'notes') ? test.notes : snapshot.notes;
+        const run = executeNodes(snapshot.nodes, text, { now }, select);
+        // An interrupted workflow has no final answer. A negative
+        // assertion cannot succeed just because the graph stopped early.
+        const finalPassed = run.error ? null : evaluate(run.output, test.expected, test.match) !== test.negate;
+        return {
+          ...run,
+          test: { ...test },
+          graphPassed: run.passed,
+          finalPassed,
+          passed: finalPassed === true && run.passed !== false,
+        };
+      },
+    };
+  }
+
+  function runCase(nodes, notes, item, options) {
+    return prepareCases(nodes, notes, [item], options).run(0);
+  }
+
+  function compareCases(results, previous = []) {
+    const last = new Map(previous.map((row) => [row.test.id, row]));
+    const totals = { passed: 0, review: 0, stopped: 0, fixed: 0, regressed: 0, compared: 0 };
+    const rows = results.map((row) => {
+      const old = last.get(row.test.id);
+      const status = row.error ? 'stopped' : row.passed ? 'passed' : 'review';
+      totals[status]++;
+      // Editing the data or assertion starts a new comparison, even if the
+      // user kept the same ID. Renaming or reordering cases is harmless.
+      let change = old ? 'edited' : 'new';
+      if (old && ['input', 'notes', 'expected', 'match', 'negate'].every(
+        (key) => old.test[key] === row.test[key],
+      )) {
+        totals.compared++;
+        change = row.passed === old.passed ? 'same' : row.passed ? 'fixed' : 'regressed';
+        if (change !== 'same') totals[change]++;
+      }
+      return { ...row, status, change };
+    });
+    return { rows, totals };
+  }
+
+  // Deliberate allow-list shared between the CLI and downloadable summaries.
+  // Never serialize the full case, note text, answers or intermediate trace.
+  function caseOutcome({ test, error, passed, finalPassed, evaluations, change }) {
+    return {
+      id: test.id, name: test.name,
+      status: error ? 'stopped' : passed ? 'passed' : 'review',
+      finalPassed,
+      failedSteps: evaluations.filter((item) => !item.ok).map((item) => item.step),
+      ...(error ? { error } : {}),
+      ...(change ? { change } : {}),
+    };
+  }
+  function caseReport(outcomes, at) {
+    const count = (key) => outcomes.filter((item) => item.status === key).length;
+    return {
+      at: at.toISOString(), total: outcomes.length,
+      passed: count('passed'), review: count('review'), stopped: count('stopped'),
+      results: outcomes,
+    };
+  }
+
+  const api = {
+    MAX_NODES,
+    MAX_CASES,
+    normalizeCases,
+    prepareCases,
+    caseWorkflow,
+    runCase,
+    compareCases,
+    caseOutcome,
+    caseReport,
+    MAX_TEXT,
+    OPERATIONS,
+    MATCH_MODES,
+    validateGraph,
+    arrange,
+    moveNode,
+    parseWorkflow,
+    TYPES: TYPES,
+    isType: isType,
+    nodeHint: nodeHint,
+    fieldFor: fieldFor,
+    orderNodes: orderNodes,
+    interpolate: interpolate,
+    selectContext: selectContext,
+    applyTransform: applyTransform,
+    applyTool: applyTool,
+    evaluate: evaluate,
+    runPassed: runPassed,
+    median: median,
+    normalizeNodes: normalizeNodes,
+    runContext: runContext,
+    runWorkflow: runWorkflow,
+  };
+  global.AgentWorkflowCore = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+    <script>/* Local regression cases. Each draft owns its inputs and last completed result. */
+(function (global) {
+  'use strict';
+  const core = global.AgentWorkflowCore;
+  const $ = (id) => document.getElementById(id);
+  function node(tag, text, className) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+  }
+  function button(text, handler, css) {
+    const result = node('button', text, css);
+    result.type = 'button';
+    result.addEventListener('click', handler);
+    return result;
+  }
+
+  global.setupCasePanel = function ({ current, refreshJson, copyNodes, replay, saveJson }) {
+    const list = $('case-list');
+    let serial = 0;
+    let batch = null;
+    function notice(text, warning = false) {
+      $('case-notice').textContent = text;
+      $('case-notice').toggleAttribute('data-warning', warning);
+    }
+    function updateActions() {
+      const { cases, viewing } = current();
+      $('capture-case').title = 'Use the input, notes and full output of the selected single run.';
+      $('run-cases').disabled = !!batch || !cases.length;
+      $('stop-cases').hidden = !batch;
+      $('save-results').disabled = !!batch;
+      $('add-case').disabled = cases.length >= core.MAX_CASES;
+      $('capture-case').disabled = cases.length >= core.MAX_CASES || !viewing ||
+        !!viewing.error || !viewing.output.trim() ||
+        viewing.snapshot.nodes.filter((n) => n.type === 'input').length !== 1;
+    }
+    function cancel() {
+      if (!batch) return;
+      clearTimeout(batch.timer);
+      batch = null;
+      updateActions();
+      notice('Case run stopped. Previous results are unchanged.', true);
+    }
+    function baseline() {
+      const state = current();
+      if (!state.suite) return state.baseline;
+      return state.suite.rows.map(({ test, passed }) => ({ test, passed }));
+    }
+    function isEarlier() {
+      const { suite, revision, caseRevision } = current();
+      return suite && (suite.revision !== revision || suite.caseRevision !== caseRevision);
+    }
+    function markChanged() {
+      cancel();
+      if (isEarlier()) {
+        notice('Earlier results · Run cases to check this edit.', true);
+        $('case-totals').hidden = true;
+        for (const status of list.querySelectorAll('.case-status[data-verdict]')) {
+          status.textContent = 'EARLIER · ' + status.dataset.verdict.toUpperCase();
+          delete status.dataset.verdict;
+        }
+      }
+    }
+    function changed() {
+      current().caseRevision++;
+      markChanged();
+      refreshJson();
+    }
+    function totals() {
+      const { suite, cases, baseline } = current();
+      $('case-totals').hidden = !suite || isEarlier();
+      if (!suite) {
+        notice(baseline.length ? 'Run cases to compare with the source draft.' :
+          cases.length ? 'Open a case to edit its input and expected answer.' :
+            'Add a case or save a completed single run as a check.');
+        return;
+      }
+      if (isEarlier()) return markChanged();
+      const t = suite.totals;
+      notice('Checked ' + cases.length + (cases.length === 1 ? ' case' : ' cases') + ' · ' + suite.time);
+      $('case-score').textContent = t.passed + ' passed · ' + t.review + ' to review · ' + t.stopped + ' stopped';
+      const meter = $('case-meter');
+      meter.replaceChildren();
+      for (const status of ['passed', 'review', 'stopped']) {
+        if (!t[status]) continue;
+        const segment = node('span');
+        segment.dataset.verdict = status;
+        segment.style.flex = String(t[status]);
+        meter.append(segment);
+      }
+      $('case-compare').textContent = t.compared
+        ? t.compared + ' comparable · ' + t.fixed + ' fixed · ' + t.regressed + ' regressed' +
+          (cases.length > t.compared ? ' · ' + (cases.length - t.compared) + ' new or edited' : '')
+        : 'No earlier results with the same test data.';
+    }
+
+    function answer(row, suite) {
+      const panel = node('div', undefined, 'case-answer');
+      const title = node('p', row.error ? 'Stopped · ' + row.error :
+        (row.finalPassed ? 'Final check passed' : 'Final check failed') +
+        ' · ' + (row.graphPassed === null ? 'No graph checks' : row.graphPassed ? 'Graph passed' : 'Graph failed'));
+      title.dataset.verdict = row.status;
+      const rule = (row.test.negate ? 'Reject' : 'Require') + ' · ' + core.MATCH_MODES[row.test.match];
+      panel.append(title, node('p', rule + ' · ' + row.test.expected.slice(0, 240) +
+        (row.test.expected.length > 240 ? '…' : ''), 'hint'));
+      for (const check of row.evaluations.filter((check) => !check.ok)) {
+        const description = 'Step ' + check.step + ' · ' + check.name + ' required ' +
+          core.MATCH_MODES[check.match] + ' · ' + check.expected.slice(0, 240) +
+          (check.expected.length > 240 ? '…' : '');
+        panel.append(node('p', description, 'case-failure'));
+      }
+      panel.append(node('div', row.preview || '(empty)', 'output'));
+      if (row.length > row.preview.length) {
+        panel.append(node('p', 'Showing the first ' + row.preview.length + ' of ' + row.length +
+          ' characters. Open the case to inspect the full output.', 'hint'));
+      }
+      if (row.error && row.preview) panel.append(node('p', 'Last completed value shown.', 'hint'));
+      const trace = node('details');
+      trace.append(node('summary', 'Step trace · ' + row.trace.length));
+      const steps = node('ol');
+      for (const entry of row.trace) {
+        const line = node('li');
+        line.append(node('strong', entry.name), node('div', entry.detail, 'hint'));
+        steps.append(line);
+      }
+      trace.append(steps);
+      panel.append(trace);
+      panel.append(button('Open tested case as draft', () => {
+        replay(core.caseWorkflow(suite.nodes, suite.notes, row.test), row);
+      }, 'case-replay'));
+      return panel;
+    }
+
+    function card(item, index, result) {
+      const details = node('details', undefined, 'case');
+      const heading = node('summary');
+      const title = node('span', item.name || 'Case ' + (index + 1), 'case-name');
+      const status = node('span', 'NOT RUN', 'case-status');
+      if (result) {
+        status.dataset.verdict = result.status;
+        status.textContent = result.status.toUpperCase();
+        if (['fixed', 'regressed', 'edited'].includes(result.change)) {
+          status.textContent += ' · ' + result.change.toUpperCase();
+        }
+      }
+      heading.append(title, status);
+      const editor = node('div', undefined, 'field case-editor');
+      if (result) editor.append(answer(result, current().suite));
+      function field(key, label, kind = 'textarea') {
+        const wrap = node('label', label);
+        const el = node(kind);
+        el.dataset.caseField = key;
+        if (kind === 'select') {
+          for (const [value, text] of Object.entries(core.MATCH_MODES)) el.add(new Option(text, value));
+        }
+        if (key === 'name') el.maxLength = 100;
+        el.value = item[key] ?? '';
+        el.addEventListener(kind === 'select' ? 'change' : 'input', () => {
+          item[key] = el.value;
+          if (key === 'name') title.textContent = item.name || 'Case ' + (index + 1);
+          changed();
+        });
+        wrap.append(el);
+        return wrap;
+      }
+      function choice(key, label, checked, onChange) {
+        const wrap = node('label', undefined, 'choice');
+        const check = node('input');
+        check.type = 'checkbox';
+        check.dataset.caseField = key;
+        check.checked = checked;
+        check.addEventListener('change', () => {
+          onChange(check.checked);
+          changed();
+        });
+        wrap.append(check, label);
+        return wrap;
+      }
+      editor.append(field('name', 'Case name', 'input'), field('input', 'Input text'));
+      const notes = field('notes', 'Case notes');
+      const useNotes = Object.hasOwn(item, 'notes');
+      notes.hidden = !useNotes;
+      let hasOwnNotes = useNotes;
+      editor.append(choice('custom', 'Use separate notes for this case', useNotes, (use) => {
+        notes.hidden = !use;
+        if (use) {
+          const control = notes.querySelector('textarea');
+          if (!hasOwnNotes) control.value = current().notes;
+          hasOwnNotes = true;
+          item.notes = control.value;
+        } else delete item.notes;
+      }), notes);
+      editor.append(field('expected', 'Expected text'));
+      const rule = node('div', undefined, 'case-rule');
+      rule.append(field('match', 'Match mode', 'select'),
+        choice('negate', 'Must not match', item.negate, (checked) => { item.negate = checked; }));
+      editor.append(rule);
+      editor.append(button('Remove case', () => {
+        current().cases.splice(index, 1);
+        changed();
+        render();
+        const neighbor = list.children[Math.min(index, list.children.length - 1)];
+        (neighbor?.querySelector('summary') || $('add-case')).focus();
+      }, 'danger remove-case'));
+      details.append(heading, editor);
+      return details;
+    }
+
+    function render(open = new Set()) {
+      const { cases, suite } = current();
+      const results = new Map((suite?.rows || []).map((row) => [row.test.id, row]));
+      list.replaceChildren(...cases.map((item, i) => {
+        const box = card(item, i, results.get(item.id));
+        box.open = open.has(item.id);
+        return box;
+      }));
+      totals();
+      updateActions();
+    }
+    function add(capture) {
+      const { cases, nodes, viewing } = current();
+      if (cases.length >= core.MAX_CASES) return;
+      let id;
+      do { id = 'test-' + ++serial; } while (cases.some((c) => c.id === id));
+      const graph = capture ? viewing.snapshot.nodes : nodes;
+      const entry = graph.find((n) => n.type === 'input');
+      const item = {
+        id, name: capture ? 'From run #' + viewing.id : 'Case ' + (cases.length + 1),
+        input: entry?.config.text || '',
+        expected: capture ? viewing.output : '',
+        match: capture ? 'equals' : 'contains',
+        ...(capture ? { notes: viewing.snapshot.notes } : {}),
+      };
+      try {
+        current().cases = core.normalizeCases([...cases, item]);
+      } catch (error) {
+        return notice(error.message, true);
+      }
+      changed();
+      render(new Set([id]));
+      const last = list.lastElementChild;
+      last.querySelector(capture ? 'summary' : '[data-case-field="expected"]').focus();
+      last.scrollIntoView({ block: 'nearest' });
+    }
+
+    function start() {
+      const state = current();
+      if (batch || !state.cases.length) return;
+      const tests = state.cases;
+      const blank = tests.findIndex((t) => !t.expected.trim());
+      if (blank !== -1) {
+        const entry = list.children[blank];
+        entry.open = true;
+        notice('Enter expected text for case ' + (blank + 1) + '.', true);
+        entry.querySelector('[data-case-field="expected"]').focus();
+        return;
+      }
+      const nodes = copyNodes(state.nodes);
+      const notes = state.notes;
+      const now = new Date();
+      let runner;
+      try {
+        runner = core.prepareCases(nodes, notes, tests, { now });
+      } catch (error) {
+        return notice(error.message, true);
+      }
+      const rows = [];
+      const work = {};
+      batch = work;
+      updateActions();
+      function step() {
+        if (batch !== work || current() !== state) return;
+        try {
+          // Commit only a complete run. Yield between groups so edits,
+          // switching drafts and cancellation cannot mix two versions.
+          const end = Math.min(tests.length, rows.length + 3);
+          for (let i = rows.length; i < end; i++) {
+            const { output, ...run } = runner.run(i);
+            rows.push({ ...run, preview: output.slice(0, 1200), length: output.length });
+          }
+          if (rows.length < tests.length) {
+            notice('Checking ' + rows.length + ' of ' + tests.length + ' cases…');
+            work.timer = setTimeout(step, 0);
+            return;
+          }
+          const result = core.compareCases(rows, baseline());
+          const open = new Set(tests.filter((_, i) => list.children[i].open).map((item) => item.id));
+          state.suite = { ...result, nodes, notes, at: now, time: now.toLocaleTimeString(),
+            revision: state.revision, caseRevision: state.caseRevision };
+          state.baseline = [];
+          batch = null;
+          render(open);
+        } catch (error) {
+          cancel();
+          notice(error.message, true);
+        }
+      }
+      step();
+    }
+    $('save-results').addEventListener('click', () => {
+      const { suite } = current();
+      if (batch || !suite || isEarlier()) return;
+      const report = core.caseReport(suite.rows.map(core.caseOutcome), suite.at);
+      saveJson('case-summary', JSON.stringify(report, null, 2));
+    });
+    $('run-cases').addEventListener('click', start);
+    $('stop-cases').addEventListener('click', cancel);
+    $('add-case').addEventListener('click', () => add(false));
+    $('capture-case').addEventListener('click', () => add(true));
+    return { cancel, render, markChanged, updateActions, baseline };
+  };
+})(globalThis);
+</script>
+    <script>(() => {
+  'use strict';
+  const core = globalThis.AgentWorkflowCore,
+    $ = (s) => document.querySelector(s),
+    $$ = (s) => [...document.querySelectorAll(s)];
+  const defaults = [
+    {
+      id: 'input-1',
+      type: 'input',
+      name: 'Input',
+      x: 28,
+      y: 80,
+      config: { text: 'Explain why citations matter.' },
+    },
+    {
+      id: 'prompt-1',
+      type: 'prompt',
+      name: 'Prompt',
+      x: 250,
+      y: 80,
+      config: { template: 'Answer clearly: {{input}} Context: {{context}}' },
+    },
+    {
+      id: 'retriever-1',
+      type: 'retriever',
+      name: 'Retriever',
+      x: 472,
+      y: 80,
+      config: { query: 'citations' },
+    },
+    {
+      id: 'transform-1',
+      type: 'transform',
+      name: 'Transform',
+      x: 250,
+      y: 300,
+      config: { operation: 'summarize' },
+    },
+    {
+      id: 'evaluator-1',
+      type: 'evaluator',
+      name: 'Evaluator',
+      x: 472,
+      y: 300,
+      config: { expected: 'citation' },
+    },
+    {
+      id: 'output-1',
+      type: 'output',
+      name: 'Output',
+      x: 694,
+      y: 190,
+      config: { prefix: 'Result: ' },
+    },
+  ];
+  const examples = core.normalizeCases([
+    {
+      id: 'source', name: 'Source in the answer', input: 'Explain the benefit.',
+      expected: 'verify each answer', match: 'whole',
+    },
+    {
+      id: 'none', name: 'Missing context', input: 'Give a reason.', notes: '',
+      expected: 'verify each answer', negate: true,
+    },
+    {
+      id: 'other', name: 'Ignore unrelated notes', input: 'How can I check this?',
+      notes: 'Citations link to primary sources. The archive is in Room 14.',
+      expected: 'Room 14', negate: true, match: 'whole',
+    },
+  ]);
+  function draft(nodes, notes, cases = [], baseline = []) {
+    return {
+      nodes,
+      notes,
+      cases: cases.map((item) => ({ ...item })),
+      baseline,
+      suite: null,
+      caseRevision: 0,
+      selected: nodes[0]?.id,
+      runs: [],
+      revision: 0,
+      viewing: null,
+      editedJson: null,
+      totals: { runs: 0, evaluated: 0, passed: 0, latencies: [] },
+    };
+  }
+  let state = draft(core.arrange(structuredClone(defaults)), $('#notes').value, examples);
+  const drafts = [state];
+  let nextId = 1;
+  const cases = globalThis.setupCasePanel({
+    current: () => state, refreshJson, copyNodes, saveJson,
+    replay(snapshot, row) {
+      addDraft(snapshot.nodes, snapshot.notes, [row.test], [{ test: row.test, passed: row.passed }]);
+      execute();
+      $('#tab-trace').focus();
+      $('#tab-trace').scrollIntoView({ block: 'center' });
+    },
+  });
+
+  function message(text) {
+    $('#message').textContent = text;
+  }
+
+  function edited() {
+    state.revision++;
+    cases.markChanged();
+    if (state.viewing) {
+      if (state.viewing.revision === state.revision - 1) renderRunSummary();
+      message('Draft changed. Run again to check this edit.');
+    } else {
+      message('Editing ' + $('#version').selectedOptions[0].textContent);
+    }
+  }
+
+  // Config values are strings. Copy their containers so later edits cannot
+  // change old runs, while large unchanged strings can be shared.
+  function copyNodes(nodes) {
+    return nodes.map((node) => ({ ...node, config: { ...node.config } }));
+  }
+
+  function nodeById(id) {
+    return state.nodes.find((n) => n.id === id);
+  }
+  function focusNode(id) {
+    if (!id) return;
+    const el = [...$('#graph').children].find((c) => c.dataset.id === id);
+    if (el && document.activeElement !== el) el.focus();
+  }
+  function render() {
+    const graph = $('#graph'),
+      focusInside = graph.contains(document.activeElement);
+    graph.replaceChildren();
+    const ordered = core.orderNodes(state.nodes);
+    $$('[data-add]').forEach((button) => {
+      button.disabled = ordered.length >= core.MAX_NODES;
+    });
+    ordered.forEach((n, i) => {
+      const el = document.createElement('article');
+      el.className = 'node' + (n.id === state.selected ? ' selected' : '');
+      el.style.left = n.x + 'px';
+      el.style.top = n.y + 'px';
+      el.tabIndex = 0;
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-pressed', n.id === state.selected ? 'true' : 'false');
+      el.setAttribute('aria-label', n.name + ', ' + n.type + ' node');
+      const header = document.createElement('header');
+      const strong = document.createElement('strong');
+      strong.textContent = i + 1 + '. ' + (n.name || n.type);
+      el.title = n.name;
+      const port = document.createElement('i');
+      port.className = 'port';
+      port.setAttribute('aria-hidden', 'true');
+      header.append(strong, port);
+      const p = document.createElement('p');
+      p.textContent = core.nodeHint(n.type);
+      el.append(header, p);
+      const select = () => {
+        state.selected = n.id;
+        render();
+        renderInspector();
+        focusNode(n.id);
+      };
+      el.addEventListener('click', select);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          select();
+        } else if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          removeNode(n.id);
+        }
+      });
+      el.dataset.id = n.id;
+      graph.append(el);
+    });
+
+    for (let i = 0; i < ordered.length - 1; i++) {
+      const a = ordered[i],
+        b = ordered[i + 1],
+        edge = document.createElement('i');
+      edge.className = 'edge';
+      edge.setAttribute('aria-hidden', 'true');
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      edge.style.left = a.x + 88 + 'px';
+      edge.style.top = a.y + 44 + 'px';
+      edge.style.width = Math.hypot(dx, dy) + 'px';
+      edge.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
+      graph.append(edge);
+    }
+    if (focusInside) focusNode(state.selected);
+    refreshJson();
+  }
+  function documentData() {
+    return {
+      nodes: state.nodes,
+      notes: state.notes,
+      ...(state.cases.length ? { cases: state.cases } : {}),
+    };
+  }
+  function refreshJson() {
+    if (state.editedJson !== null) return;
+    $('#json').value = JSON.stringify(
+      { ...documentData(), versions: drafts.length },
+      null,
+      2,
+    );
+  }
+  function renderInspector() {
+    const box = $('#inspector');
+    box.replaceChildren();
+    const n = nodeById(state.selected);
+    if (!n) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = 'Select a node to edit its configuration.';
+      box.append(p);
+      return;
+    }
+    const title = document.createElement('strong');
+    title.textContent = n.name + ' · ' + n.type;
+    box.append(title);
+    const name = document.createElement('input');
+    name.value = n.name;
+    name.setAttribute('aria-label', 'Node name');
+    name.addEventListener('input', () => {
+      n.name = name.value;
+      edited();
+      title.textContent = n.name + ' · ' + n.type;
+      render();
+    });
+    box.append(name);
+    const fieldSpec = core.fieldFor(n.type);
+    const options = core.OPERATIONS[n.type];
+    const field = document.createElement(options ? 'select' : 'textarea');
+    if (options) {
+      for (const value of options) field.append(new Option(value, value));
+      if (n.config.operation && !options.includes(n.config.operation)) {
+        field.append(new Option('Unsupported · choose an operation', n.config.operation));
+      }
+    }
+    const label = document.createElement('label');
+    label.htmlFor = 'node-field';
+    label.textContent = fieldSpec.label;
+    field.id = 'node-field';
+    field.value = n.config[fieldSpec.field] || options?.[0] || '';
+    field.setAttribute('aria-label', fieldSpec.label);
+    field.addEventListener('input', () => {
+      n.config[fieldSpec.field] = field.value;
+      edited();
+      render();
+    });
+    box.append(label, field);
+    if (n.type === 'evaluator') {
+      const mode = document.createElement('select');
+      const modeLabel = document.createElement('label');
+      modeLabel.htmlFor = mode.id = 'match-mode';
+      modeLabel.textContent = 'Match mode · ignores case';
+      for (const [value, text] of Object.entries(core.MATCH_MODES)) {
+        mode.append(new Option(text, value));
+      }
+      if (n.config.match && !Object.hasOwn(core.MATCH_MODES, n.config.match)) {
+        mode.append(new Option('Unsupported · choose a mode', n.config.match));
+      }
+      mode.value = n.config.match || 'contains';
+      mode.addEventListener('change', () => {
+        n.config.match = mode.value;
+        edited();
+        refreshJson();
+      });
+      box.append(modeLabel, mode);
+    }
+    const position = core.orderNodes(state.nodes).findIndex((item) => item.id === n.id);
+    const controls = document.createElement('div');
+    controls.className = 'move-controls';
+    for (const step of [-1, 1]) {
+      const move = document.createElement('button');
+      move.type = 'button';
+      move.textContent = step < 0 ? 'Earlier' : 'Later';
+      move.disabled = position + step < 0 || position + step >= state.nodes.length;
+      move.addEventListener('click', () => {
+        state.nodes = core.moveNode(state.nodes, n.id, step);
+        edited();
+        render();
+        renderInspector();
+        focusNode(n.id);
+      });
+      controls.append(move);
+    }
+    box.append(controls);
+    const remove = document.createElement('button');
+    remove.textContent = 'Remove node';
+    remove.className = 'danger';
+    remove.addEventListener('click', () => removeNode(n.id));
+    box.append(remove);
+  }
+  function removeNode(id) {
+    const order = core.orderNodes(state.nodes);
+    const index = order.findIndex((node) => node.id === id);
+    if (index < 0) return;
+    order.splice(index, 1);
+    state.nodes = core.arrange(order);
+    edited();
+    state.selected = order[Math.min(index, order.length - 1)]?.id;
+    render();
+    renderInspector();
+    if (state.selected) focusNode(state.selected);
+    else $('[data-add="input"]').focus();
+  }
+  function execute() {
+    const now = new Date();
+    const snapshot = { nodes: copyNodes(state.nodes), notes: state.notes };
+    const start = performance.now();
+    const result = core.runWorkflow(snapshot.nodes, snapshot.notes, { now });
+    const latency = Math.max(1, Math.round(performance.now() - start));
+    const run = {
+      id: state.totals.runs + 1,
+      revision: state.revision,
+      snapshot,
+      time: now.toLocaleTimeString(),
+      latency,
+      output: result.output,
+      trace: result.trace,
+      evaluations: result.evaluations,
+      passed: result.passed,
+      error: result.error,
+    };
+    state.runs.unshift(run);
+    state.runs = state.runs.slice(0, 12);
+    const t = state.totals;
+    t.runs += 1;
+    t.latencies.push(latency);
+    if (t.latencies.length > 500) t.latencies = t.latencies.slice(-500);
+    if (run.evaluations.length) {
+      t.evaluated += 1;
+      if (run.passed) t.passed += 1;
+    }
+    $('#tab-trace').click();
+    renderTrace(run);
+    message(run.error ? 'Run stopped · ' + run.error : 'Run ' + t.runs + ' completed.');
+    renderRuns();
+    renderStats();
+  }
+  function renderRunSummary() {
+    const run = state.viewing;
+    const banner = $('#run-context');
+    banner.hidden = !run;
+    if (!run) {
+      $('#run-summary').textContent = '';
+      return;
+    }
+    const earlier = run.revision !== state.revision;
+    banner.classList.toggle('earlier', earlier);
+    banner.classList.toggle('stopped', Boolean(run.error));
+    $('#run-summary').textContent =
+      'Run #' + run.id + ' · ' + run.time +
+      (earlier ? ' · Earlier edit' : ' · Current edit') +
+      (run.error ? ' · Stopped' : '');
+  }
+
+  function renderTrace(run) {
+    state.viewing = run;
+    cases.updateActions();
+    renderRunSummary();
+    for (const row of $$('#runs .run')) {
+      row.setAttribute('aria-pressed', String(row.dataset.run === String(run.id)));
+    }
+    const box = $('#trace');
+    box.replaceChildren(
+      ...run.trace.map((t, index) => {
+        const row = document.createElement('div');
+        row.className = 'trace-row' + (run.error && index === run.trace.length - 1 ? ' fail' : '');
+        const s = document.createElement('strong');
+        s.textContent = t.name + ' · ' + t.type;
+        const span = document.createElement('span');
+        span.textContent = t.detail;
+        row.append(s, span);
+        return row;
+      }),
+    );
+    $('#output').textContent = run.error
+      ? 'Run stopped: ' + run.error + (run.output ? '\n\nLast completed value\n' + run.output : '')
+      : run.output;
+    renderEvalLog(run);
+  }
+  function renderEvalLog(run) {
+    const box = $('#eval-log');
+    if (!run || !run.evaluations || !run.evaluations.length) {
+      box.replaceChildren(
+        ...[
+          Object.assign(document.createElement('p'), {
+            className: 'hint',
+            textContent: run?.error
+              ? 'The run stopped before any checks completed.'
+              : run
+                ? 'This run has no evaluator nodes.'
+                : 'Run a workflow to see its checks.',
+          }),
+        ],
+      );
+      return;
+    }
+    box.replaceChildren(
+      ...run.evaluations.map((e) => {
+        const row = document.createElement('div');
+        row.className = 'trace-row' + (e.ok ? '' : ' fail');
+        const s = document.createElement('strong');
+        s.textContent = 'Step ' + e.step + ' · ' + e.name + ' · ' + (e.ok ? 'PASS' : 'REVIEW');
+        const span = document.createElement('span');
+        span.textContent =
+          core.MATCH_MODES[e.match] + ' · "' + (e.expected || '(empty)') + '" ' +
+          (e.ok ? 'matched' : 'did not match') + ' the text at this step.';
+        row.append(s, span);
+        return row;
+      }),
+    );
+  }
+  function renderStats() {
+    const t = state.totals;
+    $('#run-count').textContent = t.runs;
+    $('#pass-rate').textContent = t.evaluated ? Math.round((t.passed / t.evaluated) * 100) + '%' : '—';
+    const m = core.median(t.latencies);
+    $('#median').textContent = m == null ? '—' : m + ' ms';
+  }
+  function renderRuns() {
+    const box = $('#runs');
+    const status = (r) =>
+      r.error ? 'ERROR' : r.passed === null ? 'NO CHECKS' : r.passed ? 'PASS' : 'REVIEW';
+    box.replaceChildren(
+      ...(state.runs.length
+        ? state.runs.map((r) => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'run';
+            row.dataset.run = String(r.id);
+            row.setAttribute('aria-pressed', String(r === state.viewing));
+            row.addEventListener('click', () => {
+              renderTrace(r);
+              $('#tab-trace').click();
+              message('Viewing run #' + r.id + ' from ' + r.time);
+            });
+            const s = document.createElement('strong');
+            s.textContent = '#' + r.id + ' · ' + r.time + ' · ' + r.latency + ' ms';
+            const span = document.createElement('span');
+            span.textContent = status(r);
+            row.append(s, span);
+            return row;
+          })
+        : [
+            Object.assign(document.createElement('p'), {
+              className: 'hint',
+              textContent: 'No runs yet.',
+            }),
+          ]),
+    );
+  }
+  function add(type) {
+    if (state.nodes.length >= core.MAX_NODES) return;
+    let id;
+    do {
+      id = type + '-' + nextId++;
+    } while (nodeById(id));
+    const ordered = core.orderNodes(state.nodes);
+    const outputIndex = ordered.findIndex((node) => node.type === 'output');
+    const destination =
+      type === 'input' ? 0 : type === 'output' || outputIndex < 0 ? ordered.length : outputIndex;
+    ordered.splice(destination, 0, {
+      id,
+      type,
+      name: type[0].toUpperCase() + type.slice(1),
+      config: {
+        text: 'New workflow input',
+        template: 'Process {{input}}',
+        operation: type === 'transform' ? 'uppercase' : 'count',
+        query: 'notes',
+        expected: 'citation',
+        prefix: 'Result: ',
+      },
+    });
+    state.nodes = core.arrange(ordered);
+    edited();
+    state.selected = id;
+    render();
+    renderInspector();
+    focusNode(id);
+  }
+  function validate() {
+    const warnings = core.validateGraph(state.nodes);
+    message(
+      warnings.length ? 'REVIEW · ' + warnings.join(', ') : 'VALID · Input and output are in order.',
+    );
+  }
+
+  let fileRequest = 0;
+  function showDraft(index) {
+    fileRequest++;
+    $('#json-status').textContent = '';
+    cases.cancel();
+    state = drafts[index];
+    $('#version').selectedIndex = index;
+    $('#notes').value = state.notes;
+    $('#json').value = state.editedJson ?? '';
+    $('#graph').scrollTo(0, 0);
+    cases.render();
+    render();
+    renderInspector();
+    renderRuns();
+    renderStats();
+    if (state.viewing) renderTrace(state.viewing);
+    else {
+      renderRunSummary();
+      $('#trace').textContent = 'Run the workflow to see node outputs.';
+      $('#output').textContent = 'No output yet.';
+      renderEvalLog(null);
+    }
+    message('Editing ' + $('#version').selectedOptions[0].textContent);
+  }
+
+  function addDraft(nodes, notes, tests, baseline) {
+    drafts.push(draft(nodes, notes, tests, baseline));
+    $('#version').append(new Option('Draft ' + drafts.length));
+    showDraft(drafts.length - 1);
+  }
+
+  function duplicate() {
+    addDraft(copyNodes(state.nodes), state.notes, state.cases, cases.baseline());
+  }
+
+  function openRun() {
+    const run = state.viewing;
+    if (!run) return;
+    const source = $('#version').selectedOptions[0].textContent;
+    addDraft(copyNodes(run.snapshot.nodes), run.snapshot.notes);
+    message('Opened run #' + run.id + ' from ' + source + ' in a new draft.');
+    $('#version').focus();
+  }
+
+  function reset() {
+    drafts.splice(
+      0,
+      drafts.length,
+      draft(core.arrange(structuredClone(defaults)), $('#notes').defaultValue, examples),
+    );
+    $('#version').options.length = 1;
+    showDraft(0);
+    $('#tab-trace').click();
+  }
+
+  function exportJson() {
+    fileRequest++;
+    $('#json-status').textContent = '';
+    state.editedJson = null;
+    refreshJson();
+    $('#json').select();
+  }
+
+  function downloadJson() {
+    const raw = JSON.stringify(documentData(), null, 2);
+    if (raw.length > core.MAX_TEXT) {
+      const error = 'This draft exceeds the import limit. Shorten the notes or fields first.';
+      $('#json-status').textContent = error;
+      return message(error);
+    }
+    saveJson('workflow', raw);
+    $('#json-status').textContent = 'Requested download of the current graph, notes and cases.';
+  }
+
+  function saveJson(name, raw) {
+    const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name + '-' + ($('#version').selectedIndex + 1) + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function importJson(raw, fromFile = false) {
+    try {
+      const imported = core.parseWorkflow(raw, state.notes);
+      if (!fromFile) state.editedJson = null;
+      addDraft(imported.nodes, imported.notes, imported.cases);
+      validate();
+      $('#json-status').textContent = 'Opened Draft ' + drafts.length + ' · ' +
+        imported.nodes.length + ' nodes · ' + (imported.cases?.length || 0) + ' cases';
+    } catch (error) {
+      const why = error instanceof SyntaxError ? 'Invalid workflow JSON.' : error.message;
+      $('#json-status').textContent = 'Import rejected · ' + why;
+      message($('#json-status').textContent);
+      $(fromFile ? '#open-file' : '#json').focus();
+    }
+  }
+
+  $('#open-file').addEventListener('click', () => $('#workflow-file').click());
+  $('#workflow-file').addEventListener('change', async (event) => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (!file) return;
+    const request = ++fileRequest;
+    const { revision, caseRevision } = state;
+    const status = $('#json-status');
+    if (file.size > core.MAX_TEXT * 4) {
+      status.textContent = 'Import rejected · Workflow JSON is too large';
+      return;
+    }
+    status.textContent = 'Opening workflow…';
+    try {
+      const text = await file.text();
+      // A later selection, draft switch, reset or edit cancels this read.
+      if (request !== fileRequest) return;
+      if (revision !== state.revision || caseRevision !== state.caseRevision) {
+        status.textContent = 'The draft changed while reading. Open the file again.';
+        return;
+      }
+      importJson(text, true);
+    } catch {
+      if (request === fileRequest) status.textContent = 'Cannot read this file. Choose a local JSON file.';
+    }
+  });
+  $('#version').addEventListener('change', (event) => showDraft(event.target.selectedIndex));
+  $('#json').addEventListener('input', () => {
+    fileRequest++;
+    $('#json-status').textContent = '';
+    state.editedJson = $('#json').value;
+  });
+  $('#download').addEventListener('click', downloadJson);
+  $('#run').addEventListener('click', execute);
+  $('#open-run').addEventListener('click', openRun);
+  $('#validate').addEventListener('click', validate);
+  $('#duplicate').addEventListener('click', duplicate);
+  $('#reset').addEventListener('click', reset);
+  $('#export').addEventListener('click', exportJson);
+  $('#import').addEventListener('click', () => {
+    fileRequest++;
+    importJson($('#json').value);
+  });
+  $$('[data-add]').forEach((b) => b.addEventListener('click', () => add(b.dataset.add)));
+  $$('.tab').forEach((tab) =>
+    tab.addEventListener('click', () => {
+      $$('.tab').forEach((t) => {
+        const on = t === tab;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+      });
+      $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + tab.dataset.view));
+    }),
+  );
+  $('.tabs').addEventListener('keydown', (event) => {
+    const tabs = $$('.tab');
+    const current = tabs.indexOf(event.target);
+    if (current < 0) return;
+    const destination = {
+      ArrowRight: (current + 1) % tabs.length,
+      ArrowLeft: (current + tabs.length - 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (!Number.isInteger(destination)) return;
+    event.preventDefault();
+    tabs[destination].click();
+    tabs[destination].focus();
+  });
+  $('#notes').addEventListener('input', (event) => {
+    state.notes = event.target.value;
+    edited();
+    refreshJson();
+  });
+  $('#tab-trace').click();
+  showDraft(0);
+})();
+</script>
+  </body>
+</html>
+
+<!--
+MIT License
+
+Copyright (c) 2026 无聊玩玩 (hzh6767)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
