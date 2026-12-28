@@ -5,6 +5,7 @@
 (function (global) {
   'use strict';
   const MAX_NODES = 50;
+  const MAX_CASES = 20;
   const MAX_TEXT = 1_000_000;
   const OPERATIONS = {
     transform: ['summarize', 'uppercase', 'json'],
@@ -302,6 +303,44 @@
         };
       });
   }
+  // Keep a case's final-output assertion separate from checks inside the graph.
+  // Absence of "notes" means use the draft's notes. The empty string is an
+  // intentional override, useful for checking missing context.
+  function normalizeCases(cases) {
+    if (!Array.isArray(cases) || cases.length > MAX_CASES) {
+      throw new Error('Provide up to ' + MAX_CASES + ' test cases');
+    }
+    const seen = new Set();
+    let size = 0;
+    return cases.map((item, index) => {
+      const label = 'Case ' + (index + 1);
+      const problem = (what) => { throw new Error(label + ' · ' + what); };
+      if (!item || typeof item !== 'object' || Array.isArray(item)) problem('use a case object');
+      const { id, input, expected, match = 'contains', negate = false } = item;
+      if (typeof id !== 'string' || !id.trim() || id.length > 100 || seen.has(id)) {
+        problem('use a unique ID of 1–100 characters');
+      }
+      seen.add(id);
+      if (typeof input !== 'string' || typeof expected !== 'string') {
+        problem('input and expected must be text');
+      }
+      if (typeof match !== 'string' || !Object.hasOwn(MATCH_MODES, match)) {
+        problem('choose a supported match mode');
+      }
+      if (typeof negate !== 'boolean') problem('negate must be true or false');
+      const name = item.name === undefined ? label : item.name;
+      if (typeof name !== 'string' || name.length > 100) problem('use a name of up to 100 characters');
+      const row = { id, name, input, expected, match, negate };
+      if (Object.hasOwn(item, 'notes')) {
+        if (typeof item.notes !== 'string') problem('notes must be text');
+        row.notes = item.notes;
+      }
+      size += id.length + name.length + input.length + expected.length + (row.notes || '').length;
+      if (size > MAX_TEXT) throw new Error('Cases exceed the local text limit');
+      return row;
+    });
+  }
+
   function parseWorkflow(raw, fallbackNotes = '') {
     if (typeof raw !== 'string' || raw.length > MAX_TEXT) throw new Error('Workflow JSON is too large');
     const data = JSON.parse(raw);
@@ -321,6 +360,7 @@
     return {
       nodes: hasOverlap ? arrange(orderNodes(nodes)) : nodes,
       notes: data.notes ?? fallbackNotes,
+      ...(Object.hasOwn(data, 'cases') ? { cases: normalizeCases(data.cases) } : {}),
     };
   }
 
@@ -420,8 +460,66 @@
       error: error,
     };
   }
+  function caseWorkflow(nodes, notes, item) {
+    if (nodes.filter((node) => node.type === 'input').length !== 1) {
+      throw new Error('Test cases require exactly one Input node');
+    }
+    return {
+      nodes: nodes.map((node) => {
+        const config = { ...node.config };
+        if (node.type === 'input') config.text = item.input;
+        return { ...node, config };
+      }),
+      notes: Object.hasOwn(item, 'notes') ? item.notes : notes,
+    };
+  }
+
+  function runCase(nodes, notes, item, options) {
+    const [test] = normalizeCases([item]);
+    if (!test.expected.trim()) throw new Error('Set an expected phrase for ' + (test.name || test.id));
+    const snapshot = caseWorkflow(nodes, notes, test);
+    const run = runWorkflow(snapshot.nodes, snapshot.notes, options);
+    // An interrupted workflow has no final answer. In particular, a negative
+    // assertion cannot succeed just because the graph stopped early.
+    const finalPassed = run.error ? null : evaluate(run.output, test.expected, test.match) !== test.negate;
+    return {
+      ...run,
+      test,
+      graphPassed: run.passed,
+      finalPassed,
+      passed: finalPassed === true && run.passed !== false,
+    };
+  }
+
+  function compareCases(results, previous = []) {
+    const last = new Map(previous.map((row) => [row.test.id, row]));
+    const totals = { passed: 0, review: 0, stopped: 0, fixed: 0, regressed: 0, compared: 0 };
+    const rows = results.map((row) => {
+      const old = last.get(row.test.id);
+      const status = row.error ? 'stopped' : row.passed ? 'passed' : 'review';
+      totals[status]++;
+      // Editing the data or assertion starts a new comparison, even if the
+      // user kept the same ID. Renaming or reordering cases is harmless.
+      let change = old ? 'edited' : 'new';
+      if (old && ['input', 'notes', 'expected', 'match', 'negate'].every(
+        (key) => old.test[key] === row.test[key],
+      )) {
+        totals.compared++;
+        change = row.passed === old.passed ? 'same' : row.passed ? 'fixed' : 'regressed';
+        if (change !== 'same') totals[change]++;
+      }
+      return { ...row, status, change };
+    });
+    return { rows, totals };
+  }
+
   const api = {
     MAX_NODES,
+    MAX_CASES,
+    normalizeCases,
+    caseWorkflow,
+    runCase,
+    compareCases,
     MAX_TEXT,
     OPERATIONS,
     MATCH_MODES,

@@ -461,6 +461,89 @@ test('graph validation checks actual execution order and unused context', () => 
   assert.strictEqual(core.validateGraph([]).length, 1);
 });
 
+const caseNodes = [
+  { id: 'a', x: 0, type: 'input', config: { text: 'original' } },
+  { id: 'b', x: 1, type: 'prompt', config: { template: '{{input}} {{context}}' } },
+  { id: 'c', x: 2, type: 'evaluator', config: { expected: 'check' } },
+  { id: 'd', x: 3, type: 'output', config: { prefix: 'Final ' } },
+];
+const example = { id: 'item', input: 'check', expected: 'Final check text', match: 'equals' };
+
+test('a case grades the final output and keeps step checks separate', () => {
+  const run = core.runCase(caseNodes, 'text', example);
+  assert.strictEqual(run.output, 'Final check text');
+  assert.strictEqual(run.passed, true);
+  assert.strictEqual(run.graphPassed, true);
+  assert.strictEqual(run.finalPassed, true);
+  assert.strictEqual(run.evaluations.length, 1);
+  const withoutPrefix = core.runCase(caseNodes, 'text', { ...example, expected: 'check text' });
+  assert.strictEqual(withoutPrefix.passed, false);
+  assert.strictEqual(withoutPrefix.graphPassed, true);
+  const failedStep = core.runCase(caseNodes, 'text', { ...example, input: 'No', expected: 'Final No text' });
+  assert.strictEqual(failedStep.finalPassed, true);
+  assert.strictEqual(failedStep.graphPassed, false);
+  assert.strictEqual(failedStep.passed, false);
+  const noSteps = core.runCase(caseNodes.filter((n) => n.type !== 'evaluator'), 'text', example);
+  assert.strictEqual(noSteps.passed, true);
+  assert.strictEqual(noSteps.graphPassed, null);
+});
+
+test('cases distinguish omitted and empty notes and leave the input graph untouched', () => {
+  const original = JSON.stringify(caseNodes);
+  const one = core.caseWorkflow(caseNodes, 'text', example);
+  const two = core.caseWorkflow(caseNodes, 'text', { ...example, notes: '' });
+  one.nodes[1].config.template = 'test';
+  assert.strictEqual(two.nodes[1].config.template, '{{input}} {{context}}');
+  assert.strictEqual(two.nodes[0].config.text, 'check');
+  assert.strictEqual(one.notes, 'text');
+  assert.strictEqual(two.notes, '');
+  assert.strictEqual(core.runCase(caseNodes, 'text', { ...example, notes: '' }).passed, false);
+  assert.strictEqual(JSON.stringify(caseNodes), original);
+});
+
+test('negative assertions respect phrase boundaries and never accept an interrupted output', () => {
+  const item = { id: 'neg', input: 'check capital', expected: 'API', match: 'whole', negate: true };
+  assert.strictEqual(core.runCase(caseNodes, '', item).passed, true);
+  assert.strictEqual(core.runCase(caseNodes, 'my API', item).passed, false);
+  const broken = [...caseNodes, { id: 'e', x: 4, type: 'tool', config: { operation: 'unknown' } }];
+  const result = core.runCase(broken, '', item);
+  assert.strictEqual(result.passed, false);
+  assert.strictEqual(result.finalPassed, null);
+  assert.match(result.error, /Unsupported/);
+  assert.throws(() => core.runCase(caseNodes, '', { ...item, expected: '  ' }), /expected phrase/);
+});
+
+test('workflow cases validate identities, values, and size on import', () => {
+  const parse = (cases) => core.parseWorkflow(JSON.stringify({ nodes: caseNodes, cases }));
+  for (const bad of [
+    {}, null, [null], [example, example], [{ ...example, name: [] }],
+    [{ ...example, id: ' ' }], [{ ...example, expected: {} }], [{ ...example, input: false }],
+    [{ ...example, negate: 'no' }], [{ ...example, notes: null }], [{ ...example, match: 'other' }],
+    Array.from({ length: core.MAX_CASES + 1 }, (_, id) => ({ ...example, id: String(id) })),
+  ]) assert.throws(() => parse(bad));
+  assert.throws(() => core.normalizeCases([{ ...example, input: 'x'.repeat(core.MAX_TEXT) }]), /limit/);
+  const doc = parse([example, { ...example, id: 'two', notes: '' }]);
+  assert.strictEqual(Object.hasOwn(doc.cases[0], 'notes'), false);
+  assert.strictEqual(doc.cases[1].notes, '');
+  assert.deepStrictEqual(core.parseWorkflow(JSON.stringify(doc)).cases, doc.cases);
+  for (const nodes of [caseNodes.slice(1), [...caseNodes, caseNodes[0]]]) {
+    assert.throws(() => core.runCase(nodes, '', example), /exactly one Input/);
+  }
+});
+
+test('case comparisons use stable IDs and treat changed assertions as new evaluations', () => {
+  const run = (id, notes, changes) => core.runCase(caseNodes, notes, { ...example, id, ...changes });
+  const before = [run('1', 'text'), run('2', 'no'), run('3', 'text'), run('4', 'text'), run('5', 'text')];
+  const after = [
+    run('2', 'text'), run('1', 'no', { name: 'Renamed' }), run('3', 'no', { expected: 'other' }),
+    run('4', 'no', { notes: '' }), run('5', 'text'), run('6', 'text'),
+  ];
+  const result = core.compareCases(after, before);
+  assert.deepStrictEqual(result.rows.map((r) => r.change), ['fixed', 'regressed', 'edited', 'edited', 'same', 'new']);
+  assert.deepStrictEqual(result.totals, { passed: 3, review: 3, stopped: 0, fixed: 1, regressed: 1, compared: 3 });
+  assert.strictEqual(before[0].passed, true);
+});
+
 for (const [name, fn] of tests) {
   try {
     fn();
