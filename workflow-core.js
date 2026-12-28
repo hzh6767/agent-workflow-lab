@@ -372,6 +372,9 @@
     return contextPlan(Array.isArray(nodes) ? nodes : [], notes).text;
   }
   function runWorkflow(nodes, notes, options) {
+    return executeNodes(nodes, notes, options, contextPlan);
+  }
+  function executeNodes(nodes, notes, options, select) {
     const opts = options || {};
     const trace = [];
     const evaluations = [];
@@ -381,7 +384,7 @@
     let plan;
     try {
       if (ordered.length > MAX_NODES) throw new Error('Workflow exceeds the node limit');
-      plan = contextPlan(ordered, notes);
+      plan = select(ordered, notes);
     } catch (err) {
       error = err.message || String(err);
       trace.push({ name: 'Notes', type: 'retriever', detail: 'Error: ' + error });
@@ -474,21 +477,44 @@
     };
   }
 
-  function runCase(nodes, notes, item, options) {
-    const [test] = normalizeCases([item]);
-    if (!test.expected.trim()) throw new Error('Set an expected phrase for ' + (test.name || test.id));
-    const snapshot = caseWorkflow(nodes, notes, test);
-    const run = runWorkflow(snapshot.nodes, snapshot.notes, options);
-    // An interrupted workflow has no final answer. In particular, a negative
-    // assertion cannot succeed just because the graph stopped early.
-    const finalPassed = run.error ? null : evaluate(run.output, test.expected, test.match) !== test.negate;
-    return {
-      ...run,
-      test,
-      graphPassed: run.passed,
-      finalPassed,
-      passed: finalPassed === true && run.passed !== false,
+  function prepareCases(nodes, notes, cases, options = {}) {
+    const tests = normalizeCases(cases);
+    const blank = tests.find((test) => !test.expected.trim());
+    if (blank) throw new Error('Set an expected phrase for ' + (blank.name || blank.id));
+    const snapshot = caseWorkflow(nodes, notes, { input: '' });
+    const input = snapshot.nodes.find((n) => n.type === 'input');
+    const now = new Date(options.now ?? Date.now());
+    // Retrieval depends on the retriever nodes and notes alone. Keep the
+    // exact retriever objects and their selections private to this batch.
+    const plans = new Map();
+    const select = (ordered, text) => {
+      if (!plans.has(text)) plans.set(text, contextPlan(ordered, text));
+      return plans.get(text);
     };
+    return {
+      count: tests.length,
+      run(index) {
+        if (!Number.isInteger(index) || !tests[index]) throw new Error('Unknown case');
+        const test = tests[index];
+        input.config.text = test.input;
+        const text = Object.hasOwn(test, 'notes') ? test.notes : snapshot.notes;
+        const run = executeNodes(snapshot.nodes, text, { now }, select);
+        // An interrupted workflow has no final answer. A negative
+        // assertion cannot succeed just because the graph stopped early.
+        const finalPassed = run.error ? null : evaluate(run.output, test.expected, test.match) !== test.negate;
+        return {
+          ...run,
+          test: { ...test },
+          graphPassed: run.passed,
+          finalPassed,
+          passed: finalPassed === true && run.passed !== false,
+        };
+      },
+    };
+  }
+
+  function runCase(nodes, notes, item, options) {
+    return prepareCases(nodes, notes, [item], options).run(0);
   }
 
   function compareCases(results, previous = []) {
@@ -517,6 +543,7 @@
     MAX_NODES,
     MAX_CASES,
     normalizeCases,
+    prepareCases,
     caseWorkflow,
     runCase,
     compareCases,

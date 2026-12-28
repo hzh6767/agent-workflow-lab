@@ -246,13 +246,7 @@
     function start() {
       const state = current();
       if (batch || !state.cases.length) return;
-      let tests;
-      try {
-        tests = core.normalizeCases(state.cases);
-        core.caseWorkflow(state.nodes, state.notes, tests[0]);
-      } catch (error) {
-        return notice(error.message, true);
-      }
+      const tests = state.cases;
       const blank = tests.findIndex((t) => !t.expected.trim());
       if (blank !== -1) {
         const entry = list.children[blank];
@@ -264,6 +258,12 @@
       const nodes = copyNodes(state.nodes);
       const notes = state.notes;
       const now = new Date();
+      let runner;
+      try {
+        runner = core.prepareCases(nodes, notes, tests, { now });
+      } catch (error) {
+        return notice(error.message, true);
+      }
       const rows = [];
       const work = {};
       batch = work;
@@ -275,7 +275,7 @@
           // switching drafts and cancellation cannot mix two versions.
           const end = Math.min(tests.length, rows.length + 3);
           for (let i = rows.length; i < end; i++) {
-            const { output, ...run } = core.runCase(nodes, notes, tests[i], { now });
+            const { output, ...run } = runner.run(i);
             rows.push({ ...run, preview: output.slice(0, 1200), length: output.length });
           }
           if (rows.length < tests.length) {

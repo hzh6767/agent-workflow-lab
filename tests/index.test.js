@@ -544,6 +544,37 @@ test('case comparisons use stable IDs and treat changed assertions as new evalua
   assert.strictEqual(before[0].passed, true);
 });
 
+test('a prepared suite reuses only the matching notes and cannot mutate inputs or earlier results', () => {
+  const nodes = [
+    ...caseNodes.slice(0, 2),
+    { id: 'c', type: 'retriever', x: 2, config: { query: 'station' } },
+    { id: 'd', type: 'tool', x: 3, config: { operation: 'timestamp' } },
+  ];
+  const tests = ['one', 'two', 'three', 'four'].map((input, i) => ({
+    id: String(i), name: input, input, expected: 'station', match: 'whole',
+  }));
+  tests[1].notes = 'Plain text only.';
+  tests[2].notes = 'Station beta.';
+  const now = new Date('2025-01-01T12:34:56.000Z');
+  const notes = 'Station alpha.';
+  const reference = tests.map((item) => core.runCase(nodes, notes, item, { now }));
+  const batch = core.prepareCases(nodes, notes, tests, { now });
+  now.setUTCFullYear(2030);
+  tests[0].expected = 'edited';
+  nodes[2].config.query = 'beta';
+  const result = batch.run(0);
+  result.test.input = 'overwritten';
+  result.trace[0].detail = 'changed';
+  assert.strictEqual(batch.count, 4);
+  for (const i of [2, 1, 0, 3, 1, 2]) assert.deepStrictEqual(batch.run(i), reference[i]);
+  assert.strictEqual(batch.run(0).passed, true);
+  assert.strictEqual(batch.run(1).passed, false);
+  assert.throws(() => batch.run('0'), /Unknown case/);
+  assert.throws(() => batch.run(4), /Unknown case/);
+  const next = core.prepareCases(nodes, notes, tests);
+  assert.strictEqual(next.run(3).passed, false);
+});
+
 for (const [name, fn] of tests) {
   try {
     fn();
