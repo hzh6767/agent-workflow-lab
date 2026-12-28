@@ -114,6 +114,62 @@ function exercise() {
   click('#reset');
   check($('#run-context').hidden && $('#version').options.length === 1, 'Reset clears history');
   check($('#notes').value === note, 'Reset restores sample notes');
+  click('#tab-cases');
+  click('#run-cases');
+  check($('#case-score').textContent === '2 passed · 1 to review · 0 stopped', 'Sample case outcomes');
+  check($('.case-failure').textContent.includes('citation'), 'Failed graph check is explained');
+  check($('#run-count').textContent === '0', 'Cases do not accumulate in the single-run history');
+  click('#duplicate');
+  enter('#notes', 'Unrelated note.');
+  click('#run-cases');
+  check($('#case-compare').textContent.includes('1 regressed'), 'Duplicate compares with source results');
+  enter('#notes', note);
+  check($('#case-totals').hidden && $('#case-notice').textContent.includes('Earlier'), 'Draft change');
+  click('#run-cases');
+  check($('#case-compare').textContent.includes('1 fixed'), 'One case fixed');
+  enter('.case:first-child [data-case-field="expected"]', 'Not in this answer');
+  click('#run-cases');
+  check($('#case-compare').textContent.includes('1 new or edited'), 'New expectation is separate');
+  check($('#case-compare').textContent.includes('0 regressed'), 'Edited check is not a regression');
+  const sample = current();
+  check(sample.cases.length === 3, 'Cases exported');
+  enter('.case:first-child [data-case-field="input"]', 'different input');
+  click('.case:first-child .case-replay');
+  check(current().nodes[0].config.text === sample.cases[0].input, 'Replays the tested input');
+  check(current().cases.length === 1 && current().cases[0].expected === 'Not in this answer', 'Check travels with replay');
+  click('#tab-cases');
+  click('#capture-case');
+  check(current().cases[1].expected === $('#output').textContent, 'Captures single-run output');
+  check(current().cases[1].match === 'equals' && current().cases[1].notes === note, 'Captures exact check and notes');
+  click('#add-case');
+  click('#run-cases');
+  check($('#case-notice').textContent.includes('Enter expected text'), 'Rejects a blank assertion');
+  check(document.activeElement.dataset.caseField === 'expected', 'Focus goes to the blank field');
+  click('.case:last-child .remove-case');
+  check(current().cases.length === 2, 'Removal only affects the new draft');
+  switchTo(0);
+  check(current().cases[0].expected === 'verify each answer', 'Baseline remains independent');
+  click('#tab-json');
+  enter('#json', JSON.stringify(sample));
+  click('#import');
+  check(JSON.stringify(current().cases) === JSON.stringify(sample.cases), 'Case data round trip');
+  const count = $('#version').options.length;
+  enter('#json', JSON.stringify({ ...sample, cases: [sample.cases[0], sample.cases[0]] }));
+  click('#import');
+  check($('#version').options.length === count && $('#message').textContent.includes('Import rejected'), 'Atomic invalid case import');
+  click('#reset');
+  click('#tab-cases');
+  click('#run-cases');
+  click('#run');
+  click('#tab-cases');
+  click('#capture-case');
+  click('#run-cases');
+  check(!$('#stop-cases').hidden, 'Four cases yield between groups');
+  click('#stop-cases');
+  check($('#case-notice').textContent.includes('stopped'), 'Batch cancelled');
+  click('#run-cases');
+  switchTo(0);
+  check($('#stop-cases').hidden && !$('#run-cases').disabled, 'Switching drafts cancels a pending run');
   return passed;
 }
 
@@ -130,7 +186,7 @@ function report() {
 const root = join(__dirname, '..');
 const temp = mkdtempSync(join(tmpdir(), 'static-ui-'));
 try {
-  for (const file of ["app.js","workflow-core.js"]) {
+  for (const file of ["app.js","workflow-core.js","cases-view.js"]) {
     copyFileSync(join(root, file), join(temp, file));
   }
   const entry = join(temp, 'index.html');

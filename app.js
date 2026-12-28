@@ -53,10 +53,29 @@
       config: { prefix: 'Result: ' },
     },
   ];
-  function draft(nodes, notes) {
+  const examples = core.normalizeCases([
+    {
+      id: 'source', name: 'Source in the answer', input: 'Explain the benefit.',
+      expected: 'verify each answer', match: 'whole',
+    },
+    {
+      id: 'none', name: 'Missing context', input: 'Give a reason.', notes: '',
+      expected: 'verify each answer', negate: true,
+    },
+    {
+      id: 'other', name: 'Ignore unrelated notes', input: 'How can I check this?',
+      notes: 'Citations link to primary sources. The archive is in Room 14.',
+      expected: 'Room 14', negate: true, match: 'whole',
+    },
+  ]);
+  function draft(nodes, notes, cases = [], baseline = []) {
     return {
       nodes,
       notes,
+      cases: cases.map((item) => ({ ...item })),
+      baseline,
+      suite: null,
+      caseRevision: 0,
       selected: nodes[0]?.id,
       runs: [],
       revision: 0,
@@ -65,9 +84,18 @@
       totals: { runs: 0, evaluated: 0, passed: 0, latencies: [] },
     };
   }
-  let state = draft(core.arrange(structuredClone(defaults)), $('#notes').value);
+  let state = draft(core.arrange(structuredClone(defaults)), $('#notes').value, examples);
   const drafts = [state];
   let nextId = 1;
+  const cases = globalThis.setupCasePanel({
+    current: () => state, refreshJson, copyNodes,
+    replay(snapshot, row) {
+      addDraft(snapshot.nodes, snapshot.notes, [row.test], [{ test: row.test, passed: row.passed }]);
+      execute();
+      $('#tab-trace').focus();
+      $('#tab-trace').scrollIntoView({ block: 'center' });
+    },
+  });
 
   function message(text) {
     $('#message').textContent = text;
@@ -75,6 +103,7 @@
 
   function edited() {
     state.revision++;
+    cases.markChanged();
     if (state.viewing) {
       if (state.viewing.revision === state.revision - 1) renderRunSummary();
       message('Draft changed. Run again to check this edit.');
@@ -162,10 +191,17 @@
     if (focusInside) focusNode(state.selected);
     refreshJson();
   }
+  function documentData() {
+    return {
+      nodes: state.nodes,
+      notes: state.notes,
+      ...(state.cases.length ? { cases: state.cases } : {}),
+    };
+  }
   function refreshJson() {
     if (state.editedJson !== null) return;
     $('#json').value = JSON.stringify(
-      { nodes: state.nodes, versions: drafts.length, notes: state.notes },
+      { ...documentData(), versions: drafts.length },
       null,
       2,
     );
@@ -324,6 +360,7 @@
 
   function renderTrace(run) {
     state.viewing = run;
+    cases.updateActions();
     renderRunSummary();
     for (const row of $$('#runs .run')) {
       row.setAttribute('aria-pressed', String(row.dataset.run === String(run.id)));
@@ -455,11 +492,13 @@
   }
 
   function showDraft(index) {
+    cases.cancel();
     state = drafts[index];
     $('#version').selectedIndex = index;
     $('#notes').value = state.notes;
     $('#json').value = state.editedJson ?? '';
     $('#graph').scrollTo(0, 0);
+    cases.render();
     render();
     renderInspector();
     renderRuns();
@@ -474,15 +513,15 @@
     message('Editing ' + $('#version').selectedOptions[0].textContent);
   }
 
-  function addDraft(nodes, notes) {
-    drafts.push(draft(nodes, notes));
+  function addDraft(nodes, notes, tests, baseline) {
+    drafts.push(draft(nodes, notes, tests, baseline));
     const version = 'v0.' + (drafts.length + 2);
     $('#version').append(new Option(version + ' · draft'));
     showDraft(drafts.length - 1);
   }
 
   function duplicate() {
-    addDraft(copyNodes(state.nodes), state.notes);
+    addDraft(copyNodes(state.nodes), state.notes, state.cases, cases.baseline());
   }
 
   function openRun() {
@@ -498,7 +537,7 @@
     drafts.splice(
       0,
       drafts.length,
-      draft(core.arrange(structuredClone(defaults)), $('#notes').defaultValue),
+      draft(core.arrange(structuredClone(defaults)), $('#notes').defaultValue, examples),
     );
     $('#version').options.length = 1;
     showDraft(0);
@@ -512,7 +551,7 @@
   }
 
   function downloadJson() {
-    const raw = JSON.stringify({ nodes: state.nodes, notes: state.notes }, null, 2);
+    const raw = JSON.stringify(documentData(), null, 2);
     if (raw.length > core.MAX_TEXT)
       return message('This draft exceeds the import limit. Shorten the notes or fields first.');
     const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
@@ -527,7 +566,7 @@
     try {
       const imported = core.parseWorkflow($('#json').value, state.notes);
       state.editedJson = null;
-      addDraft(imported.nodes, imported.notes);
+      addDraft(imported.nodes, imported.notes, imported.cases);
       validate();
     } catch (error) {
       message('Import rejected · ' + error.message);

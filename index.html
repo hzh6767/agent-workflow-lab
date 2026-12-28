@@ -510,6 +510,157 @@
           flex-direction: column;
         }
       }
+      .case-actions {
+        margin-bottom: 6px;
+      }
+      .case-actions button,
+      .case-editor button {
+        font-size: .84rem;
+      }
+      #case-notice {
+        color: var(--mint);
+        margin: 8px 0;
+        overflow-wrap: anywhere;
+      }
+      #case-notice[data-warning] {
+        color: var(--yellow);
+      }
+      #case-totals {
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        margin: 10px 0;
+        background: #241b30;
+        font-variant-numeric: tabular-nums;
+      }
+      #case-score {
+        font-weight: 650;
+        letter-spacing: -.01em;
+      }
+      #case-meter {
+        height: 5px;
+        overflow: hidden;
+        display: flex;
+        gap: 3px;
+        border-radius: 3px;
+        margin: 10px 0 6px;
+      }
+      #case-meter > * {
+        min-width: 3px;
+        background: currentColor;
+      }
+      #case-list {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+      .case {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: #21182e;
+        overflow-wrap: anywhere;
+      }
+      .case[open] {
+        border-color: #86719f;
+      }
+      .case > summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        cursor: pointer;
+        padding: 13px;
+        border-radius: 8px;
+        font-weight: 620;
+      }
+      .case > summary::-webkit-details-marker {display:none}
+      .case > summary::before {
+        content: "+";
+        color: var(--muted);
+        font: 16px/1 monospace;
+      }
+      .case[open] > summary::before {content:"−"}
+      .case > summary:hover {background:var(--panel2)}
+      .case summary:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: -2px;
+      }
+      .case-name {
+        flex: 1 1 120px;
+        min-width: 0;
+      }
+      .case-status {
+        font: 650 .73rem/1.45 ui-monospace, monospace;
+        color: var(--muted);
+      }
+      [data-verdict="passed"] {color: var(--mint)}
+      [data-verdict="review"] {color: var(--yellow)}
+      [data-verdict="stopped"] {color: var(--pink)}
+      .case-editor {
+        padding: 0 13px 13px;
+        margin: 0;
+        display: grid;
+        gap: 10px;
+        grid-template-columns: minmax(0,1fr);
+      }
+      .case-editor label {
+        display: grid;
+        gap: 4px;
+        font-size: .8rem;
+        color: var(--muted);
+        min-width: 0;
+      }
+      .case-editor textarea,
+      .case-editor input,
+      .case-editor select {
+        font-size: .88rem;
+      }
+      .case-editor textarea {min-height:68px}
+      .case-editor .choice {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--ink);
+        font-size: .85rem;
+      }
+      .case-editor .choice input {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--mint);
+        margin: 0;
+        flex: none;
+      }
+      .case-rule {
+        display: grid;
+        grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr));
+        gap: 8px 12px;
+      }
+      .case-answer {
+        padding: 11px;
+        border-radius: 7px;
+        background: var(--bg);
+      }
+      .case-answer p {margin:0 0 6px}
+      .case-failure {color:var(--pink);font-size:.82rem}
+      .case-answer .output {
+        min-height: 0;
+        padding: 8px;
+        margin: 8px 0;
+        font-size: .83rem;
+        white-space: pre-wrap;
+      }
+      .case-answer summary {cursor:pointer;color:var(--blue)}
+      .case-answer ol {padding-left:19px}
+      .case-answer li {margin:5px 0}
+      .case-editor [hidden] {display:none}
+      .case-editor .case-replay {margin-top:10px}
+      .case-editor .remove-case {justify-self:end}
+      @media(max-width:480px) {
+        .tabs {gap:5px}
+        .tab {font-size:.82rem;padding:9px 8px}
+        .case-actions button {flex:1 0 auto}
+      }
     </style>
   </head>
   <body>
@@ -594,6 +745,8 @@ The local runtime is deterministic. Provider keys are never transmitted by this 
             >
               Evaluate
             </button>
+            <button class="tab" id="tab-cases" role="tab" aria-selected="false"
+              aria-controls="view-cases" data-view="cases">Cases</button>
           </div>
           <section class="view active" id="view-trace" role="tabpanel" aria-labelledby="tab-trace">
             <div id="trace" class="trace" aria-live="polite">
@@ -620,6 +773,23 @@ The local runtime is deterministic. Provider keys are never transmitted by this 
               <p class="hint">Run the built-in checks after a workflow run.</p>
             </div>
           </section>
+          <section class="view" id="view-cases" role="tabpanel" aria-labelledby="tab-cases">
+            <div class="toolbar case-actions">
+              <button id="run-cases" class="primary" type="button">Run cases</button>
+              <button id="stop-cases" type="button" hidden>Stop</button>
+              <button id="add-case" type="button">Add case</button>
+              <button id="capture-case" type="button" disabled>Use selected run</button>
+            </div>
+            <p class="hint">Each case replaces the Input text. It must pass both its final answer check
+              and any evaluators in the graph. Case results stay separate from single runs.</p>
+            <div id="case-notice" role="status"></div>
+            <div id="case-totals" hidden>
+              <div id="case-score"></div>
+              <div id="case-meter" aria-hidden="true"></div>
+              <div id="case-compare" class="hint"></div>
+            </div>
+            <div id="case-list"></div>
+          </section>
         </section>
         <aside class="panel">
           <h2>Inspector</h2>
@@ -642,6 +812,7 @@ The local runtime is deterministic. Provider keys are never transmitted by this 
       </p>
     </main>
     <script src="workflow-core.js"></script>
+    <script src="cases-view.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
